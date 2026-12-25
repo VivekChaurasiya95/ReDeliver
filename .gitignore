@@ -1,17 +1,32 @@
+# Environment & secrets
 .env
 .env.*
 !.env.example
+
+# Python
+.venv/
+venv/
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.next/
-node_modules/
-dist/
-build/
 .coverage
 htmlcov/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Pilot datasets (contains customer-like PII — never commit)
+dataset/
+
+# Logs & OS
 *.log
 .DS_Store
-dataset/
+Thumbs.db

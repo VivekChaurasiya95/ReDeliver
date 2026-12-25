@@ -1,65 +1,228 @@
-# Dellivery NDR Rescue — Coding Agent Documentation Pack
+<div align="center">
+  <img src="frontend/public/logo.svg" alt="ReDeliver Logo" width="88" height="88" />
+  <h1>ReDeliver</h1>
+  <p><strong>AI-Assisted COD Non-Delivery Rescue &amp; Operations Command Center</strong></p>
+  <p>
+    Resolving failed Cash-on-Delivery shipments in English, Hinglish, Hindi, and Tamil — with deterministic policy guardrails, idempotent TMS write-backs, and live human takeover.
+  </p>
 
-**Version:** 2.0  
-**Status:** Implementation baseline for the 5-day FDE build  
-**Primary source pack:** Dellivery NDR rescue pilot pack v1.1  
-**TMS contract:** Dellivery TMS sandbox API documentation supplied by the project owner
+  <p>
+    <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/Next.js-15-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js" />
+    <img src="https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
+    <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Framer_Motion-Animated-FF6A2B?style=for-the-badge&logo=framer&logoColor=white" alt="Framer Motion" />
+    <img src="https://img.shields.io/badge/Tests-17%2F17_Passing-059669?style=for-the-badge&logo=pytest&logoColor=white" alt="Tests Passing" />
+  </p>
 
-This repository specification describes an application that rescues failed cash-on-delivery (COD) deliveries by contacting customers in their language, resolving the delivery issue, writing the outcome to Dellivery's TMS, and giving the NDR operations desk a live view with human takeover.
+  <p>
+    <a href="#-architecture">Architecture</a> •
+    <a href="#-key-capabilities">Capabilities</a> •
+    <a href="#-quick-start">Quick Start</a> •
+    <a href="#-api-surface">API Surface</a> •
+    <a href="#-testing--evaluation">Testing</a> •
+    <a href="#-documentation-index">Docs</a>
+  </p>
+</div>
 
-## Read this first
+---
 
-1. `agent.md` — mandatory instructions for the coding agent.
-2. `docs/discovery.md` — two-page product discovery brief.
-3. `docs/prd.md` — product requirements and scope.
-4. `docs/architecture.md` and `docs/tms-integration.md` — system boundaries and exact TMS contract.
-5. `docs/agent-behavior.md` and `docs/safety-security.md` — conversation and privacy rules.
-6. `docs/api-specification.md`, `docs/database.md`, `docs/testing-evaluation.md` — implementation contracts.
+> [!IMPORTANT]
+> **Privacy &amp; Compliance First:** Customer phone numbers, street addresses, landmarks, and raw TMS credentials are encrypted at rest and **never** sent to external LLMs or written to application logs. Local `dataset/` files are excluded via `.gitignore`.
 
-## Important source-of-truth rules
+---
 
-- The supplied Dellivery TMS API contract in `docs/tms-integration.md` is the only TMS contract to implement. Do not search for or substitute unrelated TMS APIs.
-- The pilot pack contains 2,000 seeded NDR records and 300 labelled sample conversations. Use the former as sandbox shipment data and the latter as evaluation data only.
-- The evaluation endpoints in `docs/api-specification.md` are mandatory and must remain compatible with the automated evaluator.
-- The evaluator passes `tms_api_key` dynamically when starting a conversation. Persist and use that key for that conversation. Never silently substitute a server-wide key.
-- The TMS is flaky and write operations are not safe to retry without the same `Idempotency-Key`.
-- Never send phone numbers, street addresses, landmarks, or other direct customer identifiers to a third-party LLM or include them in application logs.
-- If an API response shape is not specified in the supplied contract, inspect the live sandbox response and implement against the observed schema. Do not invent response fields.
+## ✦ Overview
 
-## Pack contents
+Around **18% of COD shipments fail on the first delivery attempt**, costing D2C brands ₹150–₹200 per RTO in two-way freight. **ReDeliver** automates first-mile NDR outreach while keeping deterministic control over every courier update:
 
-- Product: discovery, PRD, SRS, scope, roadmap, assumptions.
-- Engineering: architecture, HLD, LLD, API specification, database, deployment.
-- AI agent: behavior, prompts, structured outcomes, brand configuration.
-- Integration: TMS client, retries, rate limits, polling, idempotency, webhook handling.
-- Trust: privacy, safety, security, retention.
-- Quality: test plan, evaluation harness, acceptance criteria.
-- Operations: ops console, observability, runbook.
-- Frontend: implemented UX architecture and redesign notes in `docs/ux-redesign.md`; current UI specification in `docs/ui-ux-design.md`.
-- Decisions: ADRs.
-- Project files: `.env.example`, `.gitignore`.
+- **Multilingual Outreach:** Converses naturally in **English**, **Hinglish**, **Hindi (Devanagari)**, and **Tamil (Tamil script)**.
+- **Deterministic Policy Engine:** Enforces `Asia/Kolkata` (IST) date bounds (`today` to `+3` days, excluding Sundays), valid slots (`morning`, `afternoon`, `evening`), pincode serviceability checks before address writes, and explicit customer confirmation.
+- **Idempotent TMS Sync:** Enforces **30 RPM/key** rate limits, `Retry-After` on `429`, bounded jittered retries on `5xx`, stable `Idempotency-Key`s, and automatic reconciliation of `UNKNOWN` timeout states.
+- **Live Operations Desk:** Real-time case queue, masked transcripts, 1-click **Human Takeover / Release**, **Performance Analytics**, and a **Sandbox Conversation Simulator**.
 
-## Pilot data summary
+---
 
-The provided pilot pack describes:
-- `ndr_events.jsonl`: 2,000 NDR seed records.
-- `sample_conversations.jsonl`: 300 conversations with customer turns and gold outcomes.
-- Languages represented in the sample set: English, Hinglish, Hindi, Tamil.
-- NDR reasons: `CUSTOMER_NOT_REACHABLE`, `ADDRESS_ISSUE`, `FUTURE_DELIVERY_REQUESTED`, `CUSTOMER_REFUSED`, `COD_NOT_READY`.
+## ◈ Architecture
 
-The 300 labelled conversations are an evaluation corpus. Do not replay them as real customer interactions in production.
+```mermaid
+flowchart LR
+    TMS["Dellivery TMS Sandbox"] -->|"Paginated Poller + Webhooks"| ING["Ingestion Service"]
+    ING --> DB[("PostgreSQL 16")]
+    DB --> ORCH["Conversation Orchestrator"]
+    ORCH --> PRIV["PII Privacy Gateway"]
+    PRIV --> LLM["LLM Provider (Redacted)"]
+    ORCH --> POL["Deterministic Policy Engine"]
+    POL --> OUT["Action Outbox & Lock"]
+    OUT -->|"30 RPM Limiter + Idempotency-Key"| TMS
+    DB --> OPS["Next.js Ops Console (/ops)"]
+    OPS -->|"Human Takeover / Retry"| ORCH
+```
 
-## Suggested implementation order
+---
 
-1. Backend skeleton, persistence, auth/config, health checks.
-2. TMS client with per-key rate limiter, pagination, retries, idempotent writes.
-3. NDR ingestion/polling and shipment state model.
-4. Evaluation conversation endpoints and deterministic conversation state machine.
-5. Agent language/reason playbooks, safety filters, outcome extraction.
-6. TMS write-back and shipment timeline.
-7. Ops console, human takeover, metrics.
-8. Evaluation harness, deployment, demo seed/reset.
+## ⚡ Key Capabilities
 
-## Source interpretation
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>5 NDR Reason Playbooks</h3>
+      <ul>
+        <li><b>Customer Unreachable:</b> Offers reattempt or address verification without blaming.</li>
+        <li><b>Address Issue:</b> Collects house no., landmark, city &amp; pincode; validates serviceability first.</li>
+        <li><b>Future Delivery:</b> Validates IST date window (no Sundays) &amp; delivery slot.</li>
+        <li><b>Customer Refused:</b> Confirms refusal or persistent <i>"never ordered"</i> claims for RTO.</li>
+        <li><b>COD Not Ready:</b> Offers prepaid conversion via TMS payment link with zero false promises.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Trust, Safety &amp; Ops Controls</h3>
+      <ul>
+        <li><b>Instant STOP Opt-Out:</b> Transactionally suppresses future messages and syncs TMS opt-out.</li>
+        <li><b>Single-Reminder Cap:</b> Maximum 1 reminder before marking <code>no_reply</code> for ops review.</li>
+        <li><b>Zero Double-Booking:</b> Transaction-scoped advisory locks + partial unique index.</li>
+        <li><b>Role-Based Ops Access:</b> HttpOnly signed session cookies (<code>ops_lead</code> / <code>desk_agent</code>).</li>
+        <li><b>Graphite Black &amp; Light UI:</b> Smooth Framer Motion transitions across Landing, Desk, Analytics &amp; Simulator.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
 
-Requirements explicitly stated in the pilot brief/transcript or TMS contract are marked **Required**. Design decisions needed to make the system implementable are marked **Implementation decision**. Anything that needs confirmation from the sandbox is marked **Verify against sandbox**.
+---
+
+## 🚀 Quick Start
+
+### 1. Environment Configuration
+```powershell
+cd d:\Projects\ReDeliver
+Copy-Item .env.example .env
+```
+Configure `APP_ENCRYPTION_KEY` and optional `LLM_API_KEY`, `TMS_DEV_API_KEY`, `OPS_API_KEY`, and `WEBHOOK_SECRET` in `.env`.
+
+### 2. Run Across 4 Terminals
+
+<details open>
+<summary><strong>Terminal 1 — PostgreSQL 16 (Docker)</strong></summary>
+
+```powershell
+cd d:\Projects\ReDeliver
+docker compose up -d
+```
+
+</details>
+
+<details open>
+<summary><strong>Terminal 2 — FastAPI Backend (with <code>.venv</code>)</strong></summary>
+
+```powershell
+cd d:\Projects\ReDeliver\backend
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r ..\requirements.txt
+alembic upgrade head
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+- **API Docs:** `http://127.0.0.1:8000/docs`
+- **Health Check:** `http://127.0.0.1:8000/health/ready`
+
+</details>
+
+<details>
+<summary><strong>Terminal 3 — Background Worker (with <code>.venv</code>)</strong></summary>
+
+```powershell
+cd d:\Projects\ReDeliver\backend
+.\.venv\Scripts\Activate.ps1
+python -m app.workers.runner
+```
+*Runs continuous NDR polling, `UNKNOWN` write reconciliation, outbox retries, and 1-reminder/`no_reply` sweeps.*
+
+</details>
+
+<details open>
+<summary><strong>Terminal 4 — Next.js Frontend</strong></summary>
+
+```powershell
+cd d:\Projects\ReDeliver\frontend
+npm install
+npm run dev
+```
+- **Landing Page:** `http://localhost:3000`
+- **Ops Rescue Desk:** `http://localhost:3000/ops`
+- **Performance Analytics:** `http://localhost:3000/ops/performance`
+- **Conversation Simulator:** `http://localhost:3000/ops/simulator`
+- **Operator Sign In:** `http://localhost:3000/login`
+
+</details>
+
+---
+
+## 🔌 API Surface
+
+| Group | Endpoints | Auth |
+|---|---|---|
+| **Evaluator** | `POST /api/eval/conversations`, `POST /api/eval/conversations/{id}/messages` | Per-conversation `tms_api_key` |
+| **Customer Chat** | `POST /api/conversations/start`, `POST /api/conversations/{id}/messages`, `GET /api/conversations/{id}`, `GET /api/shipments/{awb}/timeline` | Public / Shipment scoped |
+| **Operator Auth** | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session`, `GET /api/auth/me` | HttpOnly session cookie |
+| **Ops Console** | `GET /api/ops/shipments`, `GET /api/ops/conversations/{id}`, `/takeover`, `/release`, `/messages`, `GET /api/ops/metrics`, `GET/POST /api/ops/brands`, `POST /api/ops/actions/{id}/retry`, `GET/POST /api/ops/poller/*` | Cookie or `X-Ops-Key` (`ops_lead` / `desk_agent`) |
+| **Webhooks & Health** | `POST /api/webhooks/tms`, `GET /health/live`, `GET /health/ready`, `GET /api/public/summary` | `X-Webhook-Secret` / Public |
+
+---
+
+## 🧪 Testing & Evaluation
+
+```powershell
+# Backend unit & integration tests (17/17 passing)
+cd d:\Projects\ReDeliver\backend
+.\.venv\Scripts\Activate.ps1
+pytest tests -v
+
+# Frontend TypeScript & production build
+cd d:\Projects\ReDeliver\frontend
+npx tsc --noEmit
+npm run build
+
+# Gold-label evaluation harness (with Backend running)
+cd d:\Projects\ReDeliver\backend
+.\.venv\Scripts\python.exe -m eval.run_eval --tms-api-key <SANDBOX_KEY> --limit 20
+```
+
+---
+
+## 📁 Repository Structure
+
+```text
+ReDeliver/
+├── backend/
+│   ├── app/
+│   │   ├── api/                 # auth, eval, customer_chat, ops, webhooks, health
+│   │   ├── core/                # config, clock (IST/UTC), security, auth, logging
+│   │   ├── db/                  # SQLAlchemy ORM models, session, Alembic migrations
+│   │   ├── domain/              # enums, deterministic policies, state_machine
+│   │   ├── integrations/        # tms client/limiter/retry/schemas, llm provider
+│   │   ├── services/            # conversation, action, ingestion, privacy, brand, metrics
+│   │   └── workers/             # poller, outbox, reconcile, reminders, runner
+│   ├── eval/                    # Gold-label evaluation harness (run_eval.py)
+│   └── tests/                   # Unit, state-machine, policy, worker, and E2E API tests
+├── frontend/
+│   └── src/
+│       ├── app/                 # /, /features, /login, /ops, /ops/performance, /ops/simulator
+│       ├── components/          # OpsShell, TopBar, KpiStrip, QueueRail, ConversationPane, InspectorPanel, Footer, ThemeToggle
+│       ├── lib/                 # Typed API client & formatters
+│       └── types/               # TypeScript interfaces
+├── docs/                        # Architecture, PRD, TMS contract, API spec, safety, ADRs
+├── docker-compose.yml           # Local PostgreSQL 16 service
+├── requirements.txt             # Python dependencies
+└── .env.example                 # Environment configuration template
+```
+
+---
+
+## 📚 Documentation Index
+
+- [agent.md](agent.md) — Mandatory engineering & safety rules
+- [docs/discovery.md](docs/discovery.md) & [docs/prd.md](docs/prd.md) — Product discovery and requirements
+- [docs/architecture.md](docs/architecture.md) & [docs/database.md](docs/database.md) — System architecture and PostgreSQL schema
+- [docs/tms-integration.md](docs/tms-integration.md) & [docs/api-specification.md](docs/api-specification.md) — TMS & application API contracts
+- [docs/safety-security.md](docs/safety-security.md) & [docs/agent-behavior.md](docs/agent-behavior.md) — Privacy boundary and conversation playbooks
+- [docs/testing-evaluation.md](docs/testing-evaluation.md) & [docs/deployment.md](docs/deployment.md) — Evaluation plan and deployment guide
