@@ -35,6 +35,7 @@ This repository specification describes an application that rescues failed cash-
 - Trust: privacy, safety, security, retention.
 - Quality: test plan, evaluation harness, acceptance criteria.
 - Operations: ops console, observability, runbook.
+- Frontend: implemented UX architecture and redesign notes in `docs/ux-redesign.md`; current UI specification in `docs/ui-ux-design.md`.
 - Decisions: ADRs.
 - Project files: `.env.example`, `.gitignore`.
 
