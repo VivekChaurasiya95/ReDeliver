@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <!-- Circular badge -->
+  <circle cx="256" cy="256" r="248" fill="#F8F9FA"/>
+
+  <!-- Bottom-right orange-red circular arrow arc -->
+  <path
+    d="M 88 268 A 168 168 0 0 0 424 264 L 424 232"
+    stroke="#F53B0A"
+    stroke-width="34"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Rounded arrowhead -->
+  <path
+    d="M 380 244 L 424 186 L 468 244 Z"
+    fill="#F53B0A"
+    stroke="#F53B0A"
+    stroke-width="18"
+    stroke-linejoin="round"
+  />
+
+  <!-- Top-left deep navy arc -->
+  <path
+    d="M 328 104 A 168 168 0 0 0 88 268"
+    stroke="#141539"
+    stroke-width="34"
+    stroke-linecap="round"
+  />
+
+  <!-- Isometric package: Top face -->
+  <polygon
+    points="256,144 352,196 256,248 160,196"
+    fill="#F53B0A"
+  />
+
+  <!-- Isometric package: Left face (navy) -->
+  <polygon
+    points="152,208 248,260 248,364 152,312"
+    fill="#141539"
+  />
+
+  <!-- Isometric package: Right face (orange-red with seal notch) -->
+  <path
+    d="M 264 260 L 296 243 L 296 292 L 314 282 L 332 292 L 332 223 L 360 208 L 360 312 L 264 364 Z"
+    fill="#F53B0A"
+  />
+</svg>
