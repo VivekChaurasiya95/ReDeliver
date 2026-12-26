@@ -264,6 +264,35 @@ export default function OpsConsolePage() {
     }
   }
 
+  async function handleSendVoice(payload: { blob: Blob | null; transcript: string; languageHint: string }) {
+    if (!selected || sending) return;
+    if (!canSendHumanMessage(selected.state, selected.human_takeover, selected.opted_out)) {
+      notify({
+        tone: "info",
+        title: "Voice message not sent",
+        description: "Take over the conversation before sending a human voice reply.",
+      });
+      return;
+    }
+    setSending(true);
+    try {
+      await opsApi.sendOperatorVoice(selected.conversation_id, payload, opsKey);
+      await Promise.all([
+        loadConversation(selected.conversation_id, { updateUrl: false, silent: true, preserveDraft: true }),
+        loadQueue(true),
+      ]);
+      notify({
+        tone: "success",
+        title: "Voice reply sent",
+        description: "Delivered to the conversation and WhatsApp channel (when configured).",
+      });
+    } catch (error) {
+      notify({ tone: "error", title: "Voice message not sent", description: errorText(error) });
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function handleRetryAction(actionId: string) {
     if (!selected || retryingActionId) return;
     setRetryingActionId(actionId);
@@ -310,9 +339,23 @@ export default function OpsConsolePage() {
     }
   }
 
-  function handleSelectShipment(shipment: ShipmentItem) {
-    if (!shipment.conversation_id) return;
-    loadConversation(shipment.conversation_id, { openMobile: true });
+  async function handleSelectShipment(shipment: ShipmentItem) {
+    if (shipment.conversation_id) {
+      loadConversation(shipment.conversation_id, { openMobile: true });
+      return;
+    }
+    try {
+      const res = await opsApi.contactShipment(shipment.shipment_id, opsKey);
+      notify({
+        tone: "success",
+        title: "Outreach initiated",
+        description: `Started conversation for ${shipment.awb_masked}.`,
+      });
+      await loadQueue(true);
+      loadConversation(res.conversation_id, { openMobile: true });
+    } catch (error) {
+      notify({ tone: "error", title: "Could not start outreach", description: errorText(error) });
+    }
   }
 
   const canSync = !operator || operator.role === "ops_lead";
@@ -407,6 +450,7 @@ export default function OpsConsolePage() {
             takingOver={takingOver}
             onComposerInputChange={setComposerInput}
             onSend={handleSendMessage}
+            onSendVoice={handleSendVoice}
             onTakeover={handleTakeover}
             onRetryLoad={() => selectedId && loadConversation(selectedId, { updateUrl: false })}
             onOpenInspector={() => {

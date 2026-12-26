@@ -101,3 +101,88 @@ def test_whatsapp_webhook_verification_and_inbound_routing(
     status_res = client.get("/api/ops/channels/whatsapp/status")
     assert status_res.status_code == 200
     assert "configured" in status_res.json()
+
+
+def test_ops_contact_shipment_dispatches_whatsapp(client: TestClient, db_session: Session, monkeypatch):
+    shipment = Shipment(
+        awb="DLVWAOUTREACH1",
+        brand_name="AcneCo",
+        reason_code="CUSTOMER_NOT_REACHABLE",
+        status="NDR",
+        payment_mode="COD",
+        cod_amount_paise=49900,
+        preferred_language="en",
+        phone_encrypted=encrypt_text("+919876500001"),
+        phone_hash=hmac_fingerprint("9876500001"),
+    )
+    db_session.add(shipment)
+    db_session.commit()
+
+    sent_outreach: list[tuple[str, str]] = []
+
+    class FakeOutreachWA:
+        def is_configured(self) -> bool:
+            return True
+
+        async def send_text_message(self, to_phone: str, text: str) -> dict:
+            sent_outreach.append((to_phone, text))
+            return {"messages": [{"id": "wamid.outreach"}]}
+
+    monkeypatch.setattr("app.services.ingestion_service.WhatsAppClient", lambda: FakeOutreachWA())
+
+    res = client.post(f"/api/ops/shipments/{shipment.id}/contact")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "ok"
+    assert body["state"] == "CONTACTED"
+    assert len(sent_outreach) == 1
+    assert sent_outreach[0][0] == "+919876500001"
+
+
+def test_multilingual_voice_conversation_same_language(client: TestClient, db_session: Session, monkeypatch):
+    shipment = Shipment(
+        awb="DLVVOICE1",
+        brand_name="AcneCo",
+        reason_code="CUSTOMER_NOT_REACHABLE",
+        status="NDR",
+        payment_mode="COD",
+        cod_amount_paise=49900,
+        preferred_language="en",
+        phone_encrypted=encrypt_text("+919876500002"),
+        phone_hash=hmac_fingerprint("9876500002"),
+    )
+    db_session.add(shipment)
+    db_session.flush()
+    conv = Conversation(
+        shipment_id=shipment.id,
+        state=ConversationState.CONTACTED.value,
+        language="en",
+        pending_slots={},
+    )
+    db_session.add(conv)
+    db_session.commit()
+
+    class FakeVoiceService:
+        async def transcribe_audio(self, audio_bytes: bytes, *, mime_type: str = "audio/webm", language_hint: str | None = None):
+            return "నాకు రేపు ఉదయం డెలివరీ కావాలి", "te"
+
+        async def localize_reply(self, text: str, target_language: str) -> str:
+            return f"[{target_language}] {text}"
+
+        def synthesize_speech(self, text: str, language: str = "en"):
+            return b"FAKE_MP3", "audio/mpeg"
+
+    monkeypatch.setattr("app.api.voice.VoiceService", lambda: FakeVoiceService())
+
+    res = client.post(
+        f"/api/conversations/{conv.id}/voice",
+        files={"file": ("voice.webm", b"FAKE_WEBM", "audio/webm")},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["language"] == "te"
+    assert body["language_name"] == "Telugu"
+    assert body["locale"] == "te-IN"
+    assert len(body["replies"]) >= 1
+    assert body["replies"][0]["text"].startswith("[te]")
+    assert body["replies"][0]["audio_base64"] is not None

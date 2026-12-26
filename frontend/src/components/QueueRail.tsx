@@ -227,19 +227,17 @@ export function QueueRail({
           <div className="space-y-1.5">
             {filtered.map((shipment) => {
               const selected = Boolean(shipment.conversation_id && shipment.conversation_id === selectedConvId);
-              const disabled = !shipment.conversation_id;
               return (
                 <button
                   key={shipment.shipment_id}
                   type="button"
-                  disabled={disabled}
                   onClick={() => onSelect(shipment)}
                   aria-current={selected ? "true" : undefined}
                   className={`focus-ring group relative w-full rounded-[10px] border p-3.5 text-left transition-colors ${
                     selected
                       ? "border-line bg-hover shadow-[inset_3px_0_0_var(--accent)]"
                       : "border-transparent bg-card hover:border-line hover:bg-card"
-                  } ${disabled ? "cursor-default opacity-65" : ""}`}
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">

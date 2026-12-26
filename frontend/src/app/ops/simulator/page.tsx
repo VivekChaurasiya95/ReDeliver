@@ -17,11 +17,13 @@ import {
   User,
 } from "lucide-react";
 import { MessageBubble } from "@/components/ConversationPane";
+import { VoiceRecorderButton, playVoiceReply } from "@/components/VoiceRecorderButton";
+import { useOpsSession } from "@/components/ops/OpsSessionContext";
 import { Alert, Button, Card, EmptyState, Field, Input, StateBadge } from "@/components/ui";
-import { opsApi } from "@/lib/api";
+import { ApiError, opsApi } from "@/lib/api";
 import { formatDateIST } from "@/lib/format";
 import { getLanguageLabel, TERMINAL_STATES } from "@/lib/workflow";
-import type { ChatMessage } from "@/types/ops";
+import type { ChatMessage, ShipmentItem } from "@/types/ops";
 
 interface SimulatorConversation {
   conversation_id: string;
@@ -44,15 +46,26 @@ const QUICK_REPLIES = [
 ];
 
 export default function SimulatorPage() {
+  const { opsKey } = useOpsSession();
   const [awb, setAwb] = useState("");
   const [tmsKey, setTmsKey] = useState("");
+  const [availableShipments, setAvailableShipments] = useState<ShipmentItem[]>([]);
   const [conversation, setConversation] = useState<SimulatorConversation | null>(null);
   const [draft, setDraft] = useState("");
+  const [voiceLangHint, setVoiceLangHint] = useState("");
   const [starting, setStarting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    opsApi
+      .listShipments({ limit: 8 }, opsKey)
+      .then((res) => setAvailableShipments(res.items || []))
+      .catch(() => setAvailableShipments([]));
+  }, [opsKey]);
 
   useEffect(() => {
     const stream = streamRef.current;
@@ -61,16 +74,25 @@ export default function SimulatorPage() {
 
   async function startConversation(event: React.FormEvent) {
     event.preventDefault();
-    if (!awb.trim() || starting) return;
+    const cleanedAwb = awb.trim();
+    if (!cleanedAwb || starting) return;
+    if (cleanedAwb.includes("*")) {
+      setError("Enter the full unmasked AWB number (masked AWBs like DLV***1999 cannot be looked up in the TMS).");
+      return;
+    }
     setStarting(true);
     setError(null);
     try {
-      const result = await opsApi.startCustomerChat(awb.trim(), tmsKey);
+      const result = await opsApi.startCustomerChat(cleanedAwb, tmsKey);
       const detail = await opsApi.getPublicConversation(result.conversation_id);
       setConversation(detail);
       setDraft("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to start the test conversation.");
+      if (err instanceof ApiError && err.status === 404) {
+        setError("Shipment not found in the TMS. Verify the full unmasked AWB number and your TMS API key.");
+      } else {
+        setError(err instanceof Error ? err.message : "Unable to start the test conversation.");
+      }
     } finally {
       setStarting(false);
     }
@@ -98,6 +120,30 @@ export default function SimulatorPage() {
     setConversation(null);
     setDraft("");
     setError(null);
+  }
+
+  async function handleVoiceMessage(payload: { blob: Blob | null; transcript: string; languageHint: string }) {
+    if (!conversation || voiceBusy) return;
+    if (!payload.blob && !payload.transcript) return;
+    setVoiceBusy(true);
+    setError(null);
+    try {
+      const res = await opsApi.sendCustomerVoice(conversation.conversation_id, payload);
+      const detail = await opsApi.getPublicConversation(conversation.conversation_id);
+      setConversation(detail);
+      for (const reply of res.replies) {
+        await playVoiceReply({
+          audio_base64: reply.audio_base64,
+          mime_type: reply.mime_type,
+          text: reply.text,
+          language: res.language,
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Voice message could not be processed.");
+    } finally {
+      setVoiceBusy(false);
+    }
   }
 
   const terminal = conversation ? TERMINAL_STATES.has(conversation.state) : false;
@@ -165,10 +211,34 @@ export default function SimulatorPage() {
                   required
                   value={awb}
                   onChange={(event) => setAwb(event.target.value)}
-                  placeholder="e.g. DLVS92A3CDC5"
+                  placeholder="Enter full AWB or pick below"
                   className="font-mono-tabular"
                   autoComplete="off"
                 />
+                {availableShipments.length > 0 && (
+                  <div className="mt-2">
+                    <div className="mb-1 text-[10px] font-medium text-ink-muted">Loaded NDR AWBs</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {availableShipments.slice(0, 6).map((item) => (
+                        <button
+                          key={item.shipment_id}
+                          type="button"
+                          onClick={() => {
+                            setAwb(item.awb);
+                            setError(null);
+                          }}
+                          className={`rounded-md border px-2 py-1 font-mono-tabular text-[10px] font-medium transition ${
+                            awb === item.awb
+                              ? "border-accent bg-accent-soft text-accent-strong"
+                              : "border-line bg-subtle text-ink-secondary hover:border-line-strong"
+                          }`}
+                        >
+                          {item.awb}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </Field>
               <Field label="TMS API key" htmlFor="simulator-tms-key" hint="Optional if server default set">
                 <div className="relative">
@@ -324,7 +394,7 @@ export default function SimulatorPage() {
                           ))}
                         </div>
                       </div>
-                      <div className="flex items-end gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
                         <textarea
                           value={draft}
                           onChange={(event) => setDraft(event.target.value)}
@@ -336,15 +406,22 @@ export default function SimulatorPage() {
                           }}
                           rows={2}
                           aria-label="Customer test message"
-                          placeholder="Type a customer reply in English, Hinglish, Hindi, or Tamil…"
+                          placeholder="Type or speak in English, Hinglish, Hindi, Tamil, Telugu, Marathi, Malayalam…"
+                          disabled={sending || voiceBusy}
+                          className="focus-ring min-h-[44px] min-w-[200px] flex-1 resize-none rounded-xl border border-line bg-subtle px-3.5 py-2.5 text-[13px] leading-5 text-ink placeholder:text-ink-muted"
+                        />
+                        <VoiceRecorderButton
                           disabled={sending}
-                          className="focus-ring min-h-[44px] flex-1 resize-none rounded-xl border border-line bg-subtle px-3.5 py-2.5 text-[13px] leading-5 text-ink placeholder:text-ink-muted"
+                          busy={voiceBusy}
+                          languageHint={voiceLangHint}
+                          onLanguageHintChange={setVoiceLangHint}
+                          onRecorded={handleVoiceMessage}
                         />
                         <Button
                           type="submit"
                           variant="primary"
                           loading={sending}
-                          disabled={!draft.trim()}
+                          disabled={!draft.trim() || voiceBusy}
                           icon={<Send className="h-4 w-4" />}
                           className="h-11"
                         >

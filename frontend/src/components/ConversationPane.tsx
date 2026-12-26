@@ -28,6 +28,7 @@ import {
 } from "@/components/ui";
 import { formatDateIST, formatDateTimeIST, formatRelativeTime, formatTimeIST } from "@/lib/format";
 import { canSendHumanMessage, canTakeOver, getReasonLabel, TERMINAL_STATES } from "@/lib/workflow";
+import { SpeakMessageButton, VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 import type { ChatMessage, ConversationDetail } from "@/types/ops";
 
 interface ConversationPaneProps {
@@ -39,6 +40,7 @@ interface ConversationPaneProps {
   takingOver: boolean;
   onComposerInputChange: (value: string) => void;
   onSend: (event: React.FormEvent) => void;
+  onSendVoice?: (payload: { blob: Blob | null; transcript: string; languageHint: string }) => Promise<void> | void;
   onTakeover: (takeover: boolean) => void;
   onRetryLoad: () => void;
   onOpenInspector?: () => void;
@@ -78,12 +80,15 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
         }`}
       >
         <div
-          className={`mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] ${
+          className={`mb-1 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.06em] ${
             customer ? "text-ink-muted" : human ? "text-warning-text" : "text-ink-muted"
           }`}
         >
-          <Icon className="h-3 w-3" />
-          {senderLabel(message.sender)}
+          <span className="inline-flex items-center gap-1.5">
+            <Icon className="h-3 w-3" />
+            {senderLabel(message.sender)}
+          </span>
+          <SpeakMessageButton text={message.text} language={message.language} />
         </div>
         <p className="whitespace-pre-wrap break-words">{message.text}</p>
       </div>
@@ -103,6 +108,7 @@ export function ConversationPane({
   takingOver,
   onComposerInputChange,
   onSend,
+  onSendVoice,
   onTakeover,
   onRetryLoad,
   onOpenInspector,
@@ -348,6 +354,15 @@ export function ConversationPane({
                 disabled={sending}
                 className="min-h-[44px] flex-1 py-2.5 text-[13px] leading-5"
               />
+              {onSendVoice && (
+                <VoiceRecorderButton
+                  disabled={sending}
+                  busy={sending}
+                  showLanguageSelect={false}
+                  languageHint={selected.language}
+                  onRecorded={onSendVoice}
+                />
+              )}
               <Button
                 type="submit"
                 variant="primary"
