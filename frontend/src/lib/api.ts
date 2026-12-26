@@ -9,6 +9,7 @@ import type {
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 const REQUEST_TIMEOUT_MS = 20000;
+const VOICE_TIMEOUT_MS = 45000;
 
 export class ApiError extends Error {
   status: number;
@@ -61,6 +62,31 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
       throw new ApiError(0, "The server took too long to respond. Check the backend and try again.");
     }
     throw new ApiError(0, "Cannot reach the ReDeliver API. Check that the backend is running and try again.");
+  }
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, errorMessage(body, response.status));
+  }
+  return response.json() as Promise<T>;
+}
+
+async function requestFormData<T>(url: string, form: FormData, headers: Record<string, string> = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${url}`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: form,
+      signal: AbortSignal.timeout(VOICE_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new ApiError(0, "Voice processing took too long. Please try a shorter message.");
+    }
+    throw new ApiError(0, "Cannot reach the ReDeliver API. Check that the backend server is running and restarted.");
   }
 
   if (!response.ok) {
@@ -210,9 +236,79 @@ export const opsApi = {
       body: JSON.stringify({ tms_api_key: tmsApiKey || null }),
     }),
 
-  getWhatsAppStatus: (opsKey?: string) =>
-    requestJson<{ configured: boolean; api_version: string; phone_number_id_masked: string | null }>(
-      "/api/ops/channels/whatsapp/status",
-      { headers: buildHeaders(opsKey, false) }
+  contactShipment: (shipmentId: string, opsKey?: string) =>
+    requestJson<{ status: string; conversation_id: string; state: string }>(
+      `/api/ops/shipments/${shipmentId}/contact`,
+      {
+        method: "POST",
+        headers: buildHeaders(opsKey),
+      }
     ),
+
+  getWhatsAppStatus: (opsKey?: string) =>
+    requestJson<{
+      configured: boolean;
+      access_token_configured?: boolean;
+      phone_number_id_configured?: boolean;
+      app_secret_configured?: boolean;
+      webhook_verify_configured?: boolean;
+      api_version: string;
+      phone_number_id_masked: string | null;
+    }>("/api/ops/channels/whatsapp/status", { headers: buildHeaders(opsKey, false) }),
+
+  testWhatsApp: (toPhone: string, message?: string, opsKey?: string) =>
+    requestJson<{ status: string }>("/api/ops/channels/whatsapp/test", {
+      method: "POST",
+      headers: buildHeaders(opsKey),
+      body: JSON.stringify({ to_phone: toPhone, ...(message ? { message } : {}) }),
+    }),
+
+  synthesizeVoice: (text: string, language = "en") =>
+    requestJson<{ audio_base64: string | null; mime_type: string; language: string; locale: string }>(
+      "/api/voice/tts",
+      {
+        method: "POST",
+        headers: buildHeaders(undefined),
+        body: JSON.stringify({ text, language }),
+      }
+    ),
+
+  sendCustomerVoice: async (
+    conversationId: string,
+    payload: { blob?: Blob | null; transcript?: string; languageHint?: string }
+  ) => {
+    const form = new FormData();
+    if (payload.blob) form.append("file", payload.blob, "voice.webm");
+    if (payload.transcript) form.append("transcript", payload.transcript);
+    if (payload.languageHint) form.append("language_hint", payload.languageHint);
+
+    return requestFormData<{
+      transcript: string;
+      language: string;
+      language_name: string;
+      locale: string;
+      replies: { text: string; audio_base64: string | null; mime_type: string }[];
+    }>(`/api/conversations/${conversationId}/voice`, form);
+  },
+
+  sendOperatorVoice: async (
+    conversationId: string,
+    payload: { blob?: Blob | null; transcript?: string; languageHint?: string },
+    opsKey?: string
+  ) => {
+    const form = new FormData();
+    if (payload.blob) form.append("file", payload.blob, "operator-voice.webm");
+    if (payload.transcript) form.append("transcript", payload.transcript);
+    if (payload.languageHint) form.append("language_hint", payload.languageHint);
+
+    const headers: Record<string, string> = {};
+    if (opsKey?.trim()) headers["X-Ops-Key"] = opsKey.trim();
+
+    return requestFormData<{
+      status: string;
+      transcript: string;
+      language: string;
+      whatsapp: string;
+    }>(`/api/ops/conversations/${conversationId}/voice`, form, headers);
+  },
 };

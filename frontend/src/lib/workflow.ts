@@ -96,7 +96,39 @@ const LANGUAGES: Record<string, string> = {
   hinglish: "Hinglish",
   hi: "Hindi",
   ta: "Tamil",
+  te: "Telugu",
+  mr: "Marathi",
+  ml: "Malayalam",
+  kn: "Kannada",
+  bn: "Bengali",
+  gu: "Gujarati",
 };
+
+const LANGUAGE_LOCALES: Record<string, string> = {
+  en: "en-IN",
+  hinglish: "hi-IN",
+  hi: "hi-IN",
+  ta: "ta-IN",
+  te: "te-IN",
+  mr: "mr-IN",
+  ml: "ml-IN",
+  kn: "kn-IN",
+  bn: "bn-IN",
+  gu: "gu-IN",
+};
+
+export const VOICE_LANGUAGES = [
+  { code: "en", label: "English" },
+  { code: "hinglish", label: "Hinglish" },
+  { code: "hi", label: "Hindi" },
+  { code: "ta", label: "Tamil" },
+  { code: "te", label: "Telugu" },
+  { code: "mr", label: "Marathi" },
+  { code: "ml", label: "Malayalam" },
+  { code: "kn", label: "Kannada" },
+  { code: "bn", label: "Bengali" },
+  { code: "gu", label: "Gujarati" },
+];
 
 export function getReasonLabel(reason: string | null | undefined): string {
   if (!reason) return "Delivery issue";
@@ -106,6 +138,11 @@ export function getReasonLabel(reason: string | null | undefined): string {
 export function getLanguageLabel(language: string | null | undefined): string {
   if (!language) return "Not set";
   return LANGUAGES[language] || language.toUpperCase();
+}
+
+export function getLanguageLocale(language: string | null | undefined): string {
+  if (!language) return "en-IN";
+  return LANGUAGE_LOCALES[language] || "en-IN";
 }
 
 function humanizeFallback(value: string): string {

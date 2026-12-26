@@ -57,14 +57,28 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
   const [connectionOpen, setConnectionOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [draftKey, setDraftKey] = useState(opsKey);
-  const [waConfigured, setWaConfigured] = useState<boolean | null>(null);
+  const [waStatus, setWaStatus] = useState<{
+    configured: boolean;
+    access_token_configured?: boolean;
+    phone_number_id_configured?: boolean;
+    app_secret_configured?: boolean;
+    webhook_verify_configured?: boolean;
+    api_version?: string;
+    phone_number_id_masked: string | null;
+  } | null>(null);
+  const [waTestPhone, setWaTestPhone] = useState("");
+  const [waTestBusy, setWaTestBusy] = useState(false);
+  const [waTestFeedback, setWaTestFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
   useEffect(() => setMobileOpen(false), [pathname]);
   useEffect(() => {
-    opsApi.getWhatsAppStatus(opsKey).then((res) => setWaConfigured(res.configured)).catch(() => setWaConfigured(false));
-  }, [opsKey]);
+    opsApi
+      .getWhatsAppStatus(opsKey)
+      .then((res) => setWaStatus(res))
+      .catch(() => setWaStatus({ configured: false, phone_number_id_masked: null }));
+  }, [opsKey, connectionOpen]);
 
   const sidebar = (
     <div className="flex h-full flex-col border-r border-line bg-sidebar text-ink">
@@ -124,10 +138,13 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
             </span>
             <span
               className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                waConfigured ? "bg-success-bg text-success-text" : "bg-subtle text-ink-muted"
+                waStatus?.configured ? "bg-success-bg text-success-text" : "bg-subtle text-ink-muted"
               }`}
+              title={waStatus?.phone_number_id_masked ? `Phone ID ${waStatus.phone_number_id_masked}` : undefined}
             >
-              {waConfigured ? "WhatsApp Live" : "Simulator"}
+              {waStatus?.configured
+                ? `WhatsApp${waStatus.phone_number_id_masked ? ` · ${waStatus.phone_number_id_masked}` : " Live"}`
+                : "Simulator"}
             </span>
           </div>
           <p className="mt-2 text-[11px] leading-5 text-ink-muted">
@@ -235,6 +252,25 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
                 <span className="hidden rounded border-line bg-subtle px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex">
                   Operations
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftKey(opsKey);
+                    setConnectionOpen(true);
+                  }}
+                  className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition sm:inline-flex ${
+                    waStatus?.configured
+                      ? "border-success-border bg-success-bg text-success-text"
+                      : "border-warning-border bg-warning-bg text-warning-text"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      waStatus?.configured ? "bg-emerald-500" : "bg-amber-500"
+                    }`}
+                  />
+                  {waStatus?.configured ? "WhatsApp Live" : "WhatsApp Setup"}
+                </button>
               </div>
               <p className="hidden truncate text-[11px] text-ink-muted sm:block">
                 Customer resolution and TMS control
@@ -304,6 +340,94 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
             A signed-in operator session takes precedence. If operations access requires an API key, enter it here.
             Clearing the field restores session or development access.
           </p>
+
+          <div className="border-t border-line pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-ink">WhatsApp Cloud API</div>
+                <div className="text-[11px] text-ink-muted">
+                  Webhook: <code className="font-mono-tabular">/api/webhooks/whatsapp</code>
+                </div>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                  waStatus?.configured ? "bg-success-bg text-success-text" : "bg-warning-bg text-warning-text"
+                }`}
+              >
+                {waStatus?.configured
+                  ? `Connected${waStatus.phone_number_id_masked ? ` · ${waStatus.phone_number_id_masked}` : ""}`
+                  : "Incomplete"}
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2 text-[11px]">
+              {[
+                ["Access Token", waStatus?.access_token_configured],
+                ["Phone Number ID", waStatus?.phone_number_id_configured],
+                ["App Secret", waStatus?.app_secret_configured],
+                ["Verify Token", waStatus?.webhook_verify_configured],
+              ].map(([label, ok]) => (
+                <div
+                  key={String(label)}
+                  className="flex items-center justify-between rounded-md border border-line bg-subtle px-2.5 py-1.5"
+                >
+                  <span className="text-ink-secondary">{label}</span>
+                  <span className={ok ? "font-semibold text-success-text" : "font-semibold text-warning-text"}>
+                    {ok ? "Set" : "Missing"}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {waStatus?.configured ? (
+              <div className="mt-3 space-y-2 rounded-lg border border-line bg-subtle p-3">
+                <div className="text-[11px] font-semibold text-ink">Send test WhatsApp message</div>
+                <div className="flex gap-2">
+                  <Input
+                    value={waTestPhone}
+                    onChange={(e) => setWaTestPhone(e.target.value)}
+                    placeholder="+919876543210"
+                    className="h-9 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={waTestBusy}
+                    disabled={!waTestPhone.trim() || waTestBusy}
+                    onClick={async () => {
+                      setWaTestBusy(true);
+                      setWaTestFeedback(null);
+                      try {
+                        await opsApi.testWhatsApp(waTestPhone.trim(), undefined, opsKey);
+                        setWaTestFeedback({ ok: true, text: "Test WhatsApp message sent!" });
+                      } catch (err) {
+                        setWaTestFeedback({
+                          ok: false,
+                          text: err instanceof Error ? err.message : "Failed to send test message.",
+                        });
+                      } finally {
+                        setWaTestBusy(false);
+                      }
+                    }}
+                  >
+                    Send test
+                  </Button>
+                </div>
+                {waTestFeedback && (
+                  <p className={`text-[11px] ${waTestFeedback.ok ? "text-success-text" : "text-danger-text"}`}>
+                    {waTestFeedback.text}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2.5 text-[11px] leading-5 text-ink-muted">
+                Add the missing <code className="font-mono-tabular">WHATSAPP_*</code> keys to{" "}
+                <code className="font-mono-tabular">.env</code> and restart the backend server to enable live WhatsApp
+                messaging.
+              </p>
+            )}
+          </div>
         </div>
       </Dialog>
 
