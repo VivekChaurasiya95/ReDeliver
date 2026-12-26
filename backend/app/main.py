@@ -8,6 +8,7 @@ from app.api.customer_chat import router as customer_chat_router
 from app.api.eval import router as eval_router
 from app.api.health import router as health_router
 from app.api.ops import router as ops_router
+from app.api.voice import router as voice_router
 from app.api.webhooks import router as webhooks_router
 from app.api.whatsapp import router as whatsapp_router
 from app.core.config import get_settings
@@ -47,5 +48,6 @@ app.include_router(auth_router)
 app.include_router(eval_router)
 app.include_router(customer_chat_router)
 app.include_router(ops_router)
+app.include_router(voice_router)
 app.include_router(webhooks_router)
 app.include_router(whatsapp_router)

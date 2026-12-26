@@ -41,6 +41,11 @@ class PollerTriggerRequest(BaseModel):
     tms_api_key: str | None = None
 
 
+class WhatsAppTestRequest(BaseModel):
+    to_phone: str = Field(..., min_length=8)
+    message: str = Field(default="Hello from ReDeliver! Your WhatsApp Cloud API connection is live.", min_length=1)
+
+
 @router.get("/shipments")
 def list_ops_shipments(
     status: str | None = None,
@@ -252,24 +257,96 @@ async def send_human_message(
     db.commit()
 
     wa = WhatsAppClient()
+    wa_status = "not_configured"
     if wa.is_configured():
         shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one_or_none()
         if shipment and shipment.phone_encrypted:
-            await wa.send_text_message(decrypt_text(shipment.phone_encrypted), payload.text)
+            try:
+                await wa.send_text_message(decrypt_text(shipment.phone_encrypted), payload.text)
+                wa_status = "sent"
+                add_timeline_event(
+                    db,
+                    shipment_id=conv.shipment_id,
+                    conversation_id=conv.id,
+                    event_type="WHATSAPP_MESSAGE_SENT",
+                    summary_masked="Dispatched operator message to WhatsApp",
+                    actor_type="human",
+                )
+            except Exception as exc:
+                wa_status = "failed"
+                add_timeline_event(
+                    db,
+                    shipment_id=conv.shipment_id,
+                    conversation_id=conv.id,
+                    event_type="WHATSAPP_MESSAGE_FAILED",
+                    summary_masked=f"WhatsApp delivery failed ({type(exc).__name__})",
+                    actor_type="system",
+                )
+            db.commit()
 
-    return {"status": "sent", "text": masked}
+    return {"status": "sent", "text": masked, "whatsapp": wa_status}
+
+
+@router.post("/shipments/{shipment_id}/contact")
+async def contact_shipment(
+    shipment_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        ship_uuid = uuid.UUID(shipment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid shipment ID") from exc
+
+    shipment = db.execute(select(Shipment).where(Shipment.id == ship_uuid)).scalar_one_or_none()
+    if shipment is None:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    conv = await IngestionService().initiate_outreach_if_needed(
+        db,
+        shipment,
+        tms_api_key=get_settings().tms_dev_api_key or None,
+        send_whatsapp=True,
+    )
+    return {
+        "status": "ok",
+        "conversation_id": str(conv.id),
+        "state": conv.state,
+    }
 
 
 @router.get("/channels/whatsapp/status")
 def get_whatsapp_channel_status() -> dict[str, Any]:
+    settings = get_settings()
     wa = WhatsAppClient()
-    pid = get_settings().whatsapp_phone_number_id
+    pid = settings.whatsapp_phone_number_id
     masked_pid = f"***{pid[-4:]}" if len(pid) >= 4 else ("***" if pid else None)
     return {
         "configured": wa.is_configured(),
-        "api_version": get_settings().whatsapp_api_version,
+        "access_token_configured": bool(settings.whatsapp_access_token),
+        "phone_number_id_configured": bool(settings.whatsapp_phone_number_id),
+        "app_secret_configured": bool(settings.whatsapp_app_secret),
+        "webhook_verify_configured": bool(settings.whatsapp_verify_token),
+        "api_version": settings.whatsapp_api_version,
         "phone_number_id_masked": masked_pid,
     }
+
+
+@router.post("/channels/whatsapp/test")
+async def test_whatsapp_channel(
+    payload: WhatsAppTestRequest,
+    principal: OperatorPrincipal = Depends(require_ops_access),
+) -> dict[str, Any]:
+    wa = WhatsAppClient()
+    if not wa.is_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="WhatsApp Cloud API is not fully configured. Set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in .env.",
+        )
+    try:
+        resp = await wa.send_text_message(payload.to_phone, payload.message)
+        return {"status": "sent", "provider_response": resp}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"WhatsApp API error: {type(exc).__name__}") from exc
 
 
 @router.get("/metrics")

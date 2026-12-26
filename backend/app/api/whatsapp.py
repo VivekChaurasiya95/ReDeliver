@@ -10,7 +10,9 @@ from app.core.security import hmac_fingerprint
 from app.db.models import Conversation, Shipment
 from app.db.session import get_db
 from app.integrations.whatsapp.client import WhatsAppClient, normalize_phone_digits
+from app.services.action_service import add_timeline_event
 from app.services.conversation_service import ConversationService
+from app.services.voice_service import VoiceService
 
 logger = logging.getLogger(__name__)
 
@@ -44,16 +46,17 @@ async def receive_whatsapp_webhook(
     processed = 0
     replies_sent = 0
     conv_service = ConversationService()
+    voice_service = VoiceService()
 
     for entry in payload.get("entry", []):
         for change in entry.get("changes", []):
             value = change.get("value", {})
             for msg in value.get("messages", []):
-                if msg.get("type") != "text":
+                msg_type = msg.get("type")
+                if msg_type not in {"text", "audio"}:
                     continue
                 sender_phone = msg.get("from", "")
-                text_body = (msg.get("text") or {}).get("body", "").strip()
-                if not sender_phone or not text_body:
+                if not sender_phone:
                     continue
 
                 normalized = normalize_phone_digits(sender_phone)
@@ -72,13 +75,68 @@ async def receive_whatsapp_webhook(
                     logger.info("No active shipment conversation matched inbound WhatsApp message")
                     continue
 
+                is_voice = msg_type == "audio"
+                detected_lang: str | None = None
+                if is_voice:
+                    media_id = (msg.get("audio") or {}).get("id")
+                    if not media_id:
+                        continue
+                    try:
+                        audio_bytes, mime_type = await wa_client.download_media(media_id)
+                        text_body, detected_lang = await voice_service.transcribe_audio(
+                            audio_bytes, mime_type=mime_type
+                        )
+                    except Exception as exc:
+                        logger.warning("WhatsApp voice transcription failed: %s", type(exc).__name__)
+                        add_timeline_event(
+                            db,
+                            shipment_id=conv.shipment_id,
+                            conversation_id=conv.id,
+                            event_type="WHATSAPP_VOICE_TRANSCRIPTION_FAILED",
+                            summary_masked=f"Voice transcription error ({type(exc).__name__})",
+                            actor_type="system",
+                        )
+                        db.commit()
+                        continue
+                else:
+                    text_body = (msg.get("text") or {}).get("body", "").strip()
+
+                if not text_body:
+                    continue
+
                 replies = await conv_service.process_customer_message(
-                    db, conversation_id=str(conv.id), text=text_body
+                    db,
+                    conversation_id=str(conv.id),
+                    text=text_body,
+                    language_override=detected_lang,
                 )
+                db.refresh(conv)
+                reply_lang = detected_lang or conv.language or "en"
                 processed += 1
+
                 for reply_text in replies:
+                    localized_reply = await voice_service.localize_reply(reply_text, reply_lang) if is_voice else reply_text
                     if wa_client.is_configured():
-                        await wa_client.send_text_message(sender_phone, reply_text)
-                        replies_sent += 1
+                        try:
+                            if is_voice:
+                                tts_bytes, tts_mime = voice_service.synthesize_speech(localized_reply, reply_lang)
+                                if tts_bytes:
+                                    out_media_id = await wa_client.upload_media(
+                                        tts_bytes, mime_type=tts_mime, filename="redeliver-reply.mp3"
+                                    )
+                                    await wa_client.send_audio_message(sender_phone, out_media_id)
+                            await wa_client.send_text_message(sender_phone, localized_reply)
+                            replies_sent += 1
+                        except Exception as exc:
+                            logger.warning("WhatsApp reply failed: %s", type(exc).__name__)
+                            add_timeline_event(
+                                db,
+                                shipment_id=conv.shipment_id,
+                                conversation_id=conv.id,
+                                event_type="WHATSAPP_REPLY_FAILED",
+                                summary_masked=f"WhatsApp reply failed ({type(exc).__name__})",
+                                actor_type="system",
+                            )
+                            db.commit()
 
     return {"status": "ok", "processed": processed, "replies_sent": replies_sent}
