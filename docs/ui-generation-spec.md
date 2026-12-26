@@ -15,36 +15,46 @@ Use this document as a self-contained prompt/specification for designing or gene
   - Calm, information-dense, crisp hairlines, **no flashy AI gradients or fake activity**.
   - Explicitly distinguish `SANDBOX` vs `LIVE` environment and honest TMS action states (`PENDING`, `RETRYING`, `UNKNOWN`, `FAILED`, `SUCCEEDED`, `RECONCILED`).
 
-### Color Palette
-| Token | Hex | Usage |
-|---|---|---|
-| `--brand-navy` | `#141539` | Top navigation bar, primary buttons, AI agent chat bubbles |
-| `--brand-coral` | `#F53B0A` | Primary CTA (`Simulate Chat`, `Send`), active case indicator bar |
-| `--surface-canvas` | `#F6F7FB` | App background canvas |
-| `--surface-card` | `#FFFFFF` | Cards, panels, modals (`1px solid #E2E8F0` border) |
-| `--chat-canvas` | `#F8F9FC` | Chat message stream background (with subtle `18px` dot grid) |
-| `--text-primary` | `#0F172A` | Headings, AWB numbers, primary metrics |
-| `--text-secondary` | `#475569` | Reason codes, brand labels, timestamps |
-| `--status-success` | `#059669` (`#ECFDF5` bg) | `SUCCEEDED`, `RESOLVED`, `Rescued` |
-| `--status-info` | `#2563EB` (`#EFF6FF` bg) | `RECONCILED`, `NEEDS_CONFIRMATION` |
-| `--status-warning` | `#D97706` (`#FFFBEB` bg) | `PENDING`, `HUMAN_TAKEOVER`, human messages |
-| `--status-danger` | `#E11D48` (`#FFF1F2` bg) | `FAILED`, `UNKNOWN`, `OPTED_OUT`, `RTO_CONFIRMED` |
+### Themes and Color Palette
+
+Visual reference: [Elevora Cyber Security demo](https://rxdtheme.com/html/wrap/elevora/demos/demo-26-cyber-security/index.html?dir=ltr). Use its graphite/orange design language with ReDeliver content only.
+
+- **Theme modes:** Dark (default) and light, switchable from a persistent header toggle. Store the selection in `localStorage` under `redeliver-theme`; do not use inversion.
+- **Shape:** 6px controls, 10px cards, 14px large panels, thin borders, minimal shadows.
+- **Texture:** subtle 48px grid backgrounds and mono `//` section kickers.
+
+| Token | Dark | Light | Usage |
+|---|---|---|---|
+| `--accent` | `#FF6A2B` | `#FF6A2B` | Primary CTA and active indicators, with dark foreground text |
+| `--surface-canvas` | `#07090D` | `#F2F4F7` | App background canvas |
+| `--surface-card` | `#10151D` | `#FFFFFF` | Cards, panels, dialogs |
+| `--surface-subtle` | `#0B0F15` | `#F7F8FA` | Secondary surfaces and chat canvas |
+| `--surface-hover` | `#161D28` | `#ECEEF3` | Hover states |
+| `--border-subtle` | `rgba(255,255,255,.09)` | `#DDE1E7` | Hairline borders |
+| `--text-primary` | `#F2F5F9` | `#12151B` | Headings, AWB numbers, primary metrics |
+| `--text-secondary` | `#C3CCD8` | `#48515F` | Reason codes, brand labels |
+| `--text-muted` | `#8E9AAB` | `#697386` | Timestamps and supporting text |
+| `--status-success` | `#67DDB0` | `#08765B` | `SUCCEEDED`, `RESOLVED`, `Rescued` |
+| `--status-info` | `#8FC3FF` | `#2459A6` | `RECONCILED`, `NEEDS_CONFIRMATION` |
+| `--status-warning` | `#F2CC5B` | `#8A5A00` | `PENDING`, `HUMAN_TAKEOVER`, human messages |
+| `--status-danger` | `#FF939E` | `#A5281C` | `FAILED`, `UNKNOWN`, `OPTED_OUT`, `RTO_CONFIRMED` |
+
+Each status color has matching background and border tokens for both themes. UNKNOWN is never styled as success.
 
 ### Typography
-- **UI Sans:** `Plus Jakarta Sans`, `Inter`, system-ui sans-serif
-- **Monospace / Numbers:** `JetBrains Mono`, monospace with `font-variant-numeric: tabular-nums` for AWBs, INR amounts, timestamps, and KPI counts.
+- **Display / Headings:** `Chakra Petch`, with 600–700 weight and tight tracking.
+- **UI / Body:** `Reddit Sans`, system-ui sans-serif.
+- **Monospace / Numbers:** `Spline Sans Mono`, monospace with `font-variant-numeric: tabular-nums` for AWBs, INR amounts, timestamps, labels, and KPI counts.
 
 ---
 
 ## 2. Layout & Responsive Architecture
 
 ### Desktop (3-Pane Split Workspace + Top Header + KPI Strip)
-1. **Top Bar (`56px` height, `#141539` background):**
-   - Left: ReDeliver SVG logo (`34x34` rounded-full) + `ReDeliver` title + `SANDBOX` pill + live **Poller status** indicator (green pulse dot + last sync timestamp).
-   - Right:
-     - `Ops Key` password input (sends `X-Ops-Key` header when `OPS_API_KEY` is enabled)
-     - `Poll NDRs` button (`POST /api/ops/poller/trigger`)
-     - `+ Simulate Chat` primary coral button (opens Simulate NDR modal)
+1. **Application Shell (64px header, theme-aware surface):**
+   - Persistent left workspace navigation for Rescue desk, Performance, and Simulator.
+   - Header actions include the light/dark theme toggle, guide, and API connection dialog.
+   - Show environment and poller freshness from real backend data; never animate an unsynced feed as live.
 2. **KPI Strip (6 equal-width cards across full `max-w-[1600px]` width):**
    - `Contacted` (`contacted` of `total_shipments` NDRs)
    - `Resolved` (`resolved`)
@@ -66,8 +76,8 @@ Use this document as a self-contained prompt/specification for designing or gene
        - `HUMAN_TAKEOVER`: Amber banner — *"Human takeover active. Automated AI replies and reminders are paused."*
      - Message Stream:
        - `customer` bubbles: left-aligned, white card (`#FFFFFF`) with subtle border
-       - `agent` (AI) bubbles: right-aligned, midnight navy (`#141539`) with white text
-       - `human` (Ops) bubbles: right-aligned, warm amber (`#FFFBEB`) with amber border
+       - `agent` (AI) bubbles: right-aligned, theme-aware dark agent surface with light text
+       - `human` (Ops) bubbles: right-aligned, theme-aware warning surface with amber border
      - Composer Footer:
        - Segmented mode toggle: `Customer Simulator` vs `Human Operator`
        - Quick-reply test chips in Simulator mode: `Tomorrow morning`, `Yes, confirm`, `Switch to prepaid`, `STOP`

@@ -1,0 +1,362 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import {
+  BarChart3,
+  ChevronRight,
+  FlaskConical,
+  HelpCircle,
+  Inbox,
+  KeyRound,
+  LogIn,
+  LogOut,
+  Menu,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import { Brand } from "@/components/Brand";
+import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { Button, Dialog, Field, IconButton, Input } from "@/components/ui";
+import { initials } from "@/lib/format";
+import { opsApi } from "@/lib/api";
+import { useOpsSession } from "./OpsSessionContext";
+
+const NAV_ITEMS = [
+  {
+    href: "/ops",
+    label: "Rescue desk",
+    description: "Cases and conversations",
+    icon: Inbox,
+  },
+  {
+    href: "/ops/performance",
+    label: "Performance",
+    description: "Outcomes and efficiency",
+    icon: BarChart3,
+  },
+  {
+    href: "/ops/simulator",
+    label: "Simulator",
+    description: "Test a customer journey",
+    icon: FlaskConical,
+  },
+];
+
+function pageTitle(pathname: string) {
+  if (pathname.startsWith("/ops/performance")) return "Performance";
+  if (pathname.startsWith("/ops/simulator")) return "Conversation simulator";
+  return "Rescue desk";
+}
+
+export function OpsShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { operator, authResolved, opsKey, setOpsKey, signOut } = useOpsSession();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [draftKey, setDraftKey] = useState(opsKey);
+  const [waConfigured, setWaConfigured] = useState<boolean | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => setMounted(true), []);
+  useEffect(() => setMobileOpen(false), [pathname]);
+  useEffect(() => {
+    opsApi.getWhatsAppStatus(opsKey).then((res) => setWaConfigured(res.configured)).catch(() => setWaConfigured(false));
+  }, [opsKey]);
+
+  const sidebar = (
+    <div className="flex h-full flex-col border-r border-line bg-sidebar text-ink">
+      <div className="flex h-16 items-center justify-between border-b border-line px-5">
+        <Brand href="/ops" />
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+          className="focus-ring rounded-md p-2 text-ink-muted hover:bg-hover lg:hidden"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 py-5">
+        <div className="mb-2 px-3 font-mono-tabular text-[10px] font-medium uppercase tracking-[0.14em] text-ink-muted">
+          Workspace
+        </div>
+        <nav aria-label="Operations navigation" className="space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const active = item.href === "/ops" ? pathname === "/ops" : pathname.startsWith(item.href);
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={`focus-ring group flex items-center gap-3 rounded-md px-3 py-2.5 transition-colors ${
+                  active ? "bg-accent-soft text-accent-strong" : "text-ink-muted hover:bg-hover hover:text-ink"
+                }`}
+              >
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-md ${
+                    active ? "bg-accent text-accent-ink" : "bg-hover text-ink-muted group-hover:text-ink"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13px] font-semibold">{item.label}</span>
+                  <span className={`block truncate text-[11px] ${active ? "text-accent-strong" : "text-ink-muted"}`}>
+                    {item.description}
+                  </span>
+                </span>
+                {active && <ChevronRight className="h-3.5 w-3.5 text-ink-muted" />}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="mx-2 mt-7 rounded-md border border-line bg-card p-4">
+          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-ink">
+            <span className="inline-flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-accent-hover" />
+              Safe automation
+            </span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                waConfigured ? "bg-success-bg text-success-text" : "bg-subtle text-ink-muted"
+              }`}
+            >
+              {waConfigured ? "WhatsApp Live" : "Simulator"}
+            </span>
+          </div>
+          <p className="mt-2 text-[11px] leading-5 text-ink-muted">
+            Customer confirmation, opt-out controls, and idempotent TMS writes protect every resolution.
+          </p>
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="focus-ring mt-3 rounded text-[11px] font-semibold text-accent-strong hover:text-accent-hover"
+          >
+            How the desk works →
+          </button>
+        </div>
+      </div>
+
+      <div className="border-t border-line p-3">
+        <button
+          type="button"
+          onClick={() => {
+            setDraftKey(opsKey);
+            setConnectionOpen(true);
+          }}
+          className="focus-ring mb-2 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink"
+        >
+          <KeyRound className="h-4 w-4" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-semibold">API connection</span>
+            <span className="block truncate text-[10px] text-ink-secondary">
+              {opsKey ? "Operations key configured" : "Session or development access"}
+            </span>
+          </span>
+        </button>
+
+        {authResolved && operator ? (
+          <div className="flex items-center gap-3 rounded-md border border-line bg-card px-3 py-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-subtle text-[11px] font-bold text-ink-secondary">
+              {initials(operator.name)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-semibold text-ink">{operator.name}</div>
+              <div className="truncate text-[10px] capitalize text-ink-secondary">
+                {operator.role.replace("_", " ")}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={signOut}
+              className="focus-ring rounded-md p-2 text-ink-muted hover:bg-hover hover:text-ink"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <Link
+            href="/login"
+            className="focus-ring flex items-center justify-center gap-2 rounded-md border border-line px-3 py-2.5 text-xs font-semibold text-ink-secondary hover:bg-hover hover:text-ink"
+          >
+            <LogIn className="h-4 w-4" />
+            Operator sign in
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+
+  if (!mounted) {
+    return <div className="min-h-screen bg-canvas" />;
+  }
+
+  return (
+    <div className="min-h-screen bg-canvas">
+      <a
+        href="#main-content"
+        className="focus-ring fixed left-3 top-3 z-[150] -translate-y-20 rounded-md bg-accent px-4 py-2 text-sm font-semibold text-accent-ink shadow-lg transition-transform focus:translate-y-0"
+      >
+        Skip to content
+      </a>
+
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[248px] lg:block">{sidebar}</aside>
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation"
+            className="absolute inset-0 bg-[var(--overlay)]"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative h-full w-[272px] shadow-2xl">{sidebar}</aside>
+        </div>
+      )}
+
+      <div className="flex min-h-screen flex-col lg:pl-[248px]">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-line bg-card/90 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <IconButton label="Open navigation" onClick={() => setMobileOpen(true)} className="lg:hidden">
+              <Menu className="h-5 w-5" />
+            </IconButton>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+                  {pageTitle(pathname)}
+                </h1>
+                <span className="hidden rounded border-line bg-subtle px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex">
+                  Operations
+                </span>
+              </div>
+              <p className="hidden truncate text-[11px] text-ink-muted sm:block">
+                Customer resolution and TMS control
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Button variant="ghost" size="sm" icon={<HelpCircle className="h-4 w-4" />} onClick={() => setGuideOpen(true)}>
+              <span className="hidden sm:inline">Guide</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<KeyRound className="h-4 w-4" />}
+              onClick={() => {
+                setDraftKey(opsKey);
+                setConnectionOpen(true);
+              }}
+            >
+              <span className="hidden sm:inline">Connection</span>
+            </Button>
+          </div>
+        </header>
+
+        <main id="main-content" className="min-w-0 flex-1">
+          {children}
+        </main>
+      </div>
+
+      <Dialog
+        open={connectionOpen}
+        onClose={() => setConnectionOpen(false)}
+        title="API connection"
+        description="Configure access for this browser session. The operations key is held in memory and is never saved to local storage."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConnectionOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setOpsKey(draftKey.trim());
+                setConnectionOpen(false);
+              }}
+            >
+              Apply connection
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-5">
+          <AlertOrSession signedIn={Boolean(operator)} />
+          <Field label="Operations API key" htmlFor="ops-api-key" hint="Optional in development">
+            <Input
+              id="ops-api-key"
+              type="password"
+              value={draftKey}
+              onChange={(event) => setDraftKey(event.target.value)}
+              placeholder="Enter X-Ops-Key"
+              autoComplete="off"
+            />
+          </Field>
+          <p className="text-xs leading-5 text-ink-muted">
+            A signed-in operator session takes precedence. If operations access requires an API key, enter it here.
+            Clearing the field restores session or development access.
+          </p>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        title="How the rescue desk works"
+        description="Work from the queue, resolve the customer issue, then verify the TMS result."
+        size="lg"
+        footer={<Button variant="primary" onClick={() => setGuideOpen(false)}>Got it</Button>}
+      >
+        <div className="grid gap-4 sm:grid-cols-3">
+          {[
+            {
+              step: "01",
+              title: "Choose a case",
+              text: "Start with cases marked Needs human or TMS update failed. Filters help you focus the queue.",
+            },
+            {
+              step: "02",
+              title: "Resolve safely",
+              text: "Review the conversation and shipment context. Take over only when you need to send a human reply.",
+            },
+            {
+              step: "03",
+              title: "Verify the outcome",
+              text: "Check TMS write-backs and the audit timeline. Pending and unknown states are never shown as successful.",
+            },
+          ].map((item) => (
+            <div key={item.step} className="rounded-[10px] border border-line bg-card p-4">
+              <div className="font-mono-tabular text-xs font-bold text-accent-strong">{item.step}</div>
+              <h3 className="mt-3 text-sm font-semibold text-ink-secondary">{item.title}</h3>
+              <p className="mt-1.5 text-xs leading-5 text-ink-muted">{item.text}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-5 rounded-[10px] border border-warning-border bg-warning-bg p-4 text-xs leading-5 text-warning-text">
+          Customer opt-out is final for the conversation. Human takeover pauses automation. Releasing a case requires an
+          explicit operator action.
+        </div>
+      </Dialog>
+    </div>
+  );
+}
+
+function AlertOrSession({ signedIn }: { signedIn: boolean }) {
+  return signedIn ? (
+    <div className="rounded-lg border border-success-border bg-success-bg px-3.5 py-3 text-xs text-success-text">
+      Your operator session will be used for authenticated requests.
+    </div>
+  ) : (
+    <div className="rounded-lg border border-line bg-card px-3.5 py-3 text-xs leading-5 text-ink-muted">
+      No operator session is active. You can use development access or an operations API key.
+    </div>
+  );
+}
