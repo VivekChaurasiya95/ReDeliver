@@ -40,7 +40,7 @@ from app.domain.policies import (
 )
 from app.domain.state_machine import TERMINAL_STATES, transition_state
 from app.integrations.llm.provider import build_opening_message, generate_agent_reply
-from app.integrations.tms.client import TMSClient
+from app.integrations.tms.client import TMSClient, TMSError
 from app.services.action_service import ActionService, add_timeline_event
 from app.services.brand_service import BrandService
 from app.services.privacy_service import extract_pincode, mask_for_display, redact_for_llm
@@ -96,12 +96,26 @@ class ConversationService:
         awb: str,
         tms_api_key: str,
     ) -> tuple[str, list[str]]:
-        ndr = await self.tms.get_ndr_by_awb(tms_api_key, awb, db=db)
-        shipment_remote = await self.tms.get_shipment(tms_api_key, awb, db=db)
-
         shipment = db.execute(select(Shipment).where(Shipment.awb == awb)).scalar_one_or_none()
-        reason_code = ndr.reason_code if ndr else NDRReason.CUSTOMER_NOT_REACHABLE.value
-        preferred_lang = (ndr.customer.preferred_language if ndr and ndr.customer else None) or "en"
+        ndr = None
+        shipment_remote = None
+        try:
+            ndr = await self.tms.get_ndr_by_awb(tms_api_key, awb, db=db)
+            shipment_remote = await self.tms.get_shipment(tms_api_key, awb, db=db)
+        except TMSError:
+            if shipment is None:
+                raise
+
+        reason_code = (
+            ndr.reason_code
+            if ndr
+            else (shipment.reason_code if shipment else NDRReason.CUSTOMER_NOT_REACHABLE.value)
+        )
+        preferred_lang = (
+            (ndr.customer.preferred_language if ndr and ndr.customer else None)
+            or (shipment.preferred_language if shipment else None)
+            or "en"
+        )
         if preferred_lang not in {"en", "hinglish", "hi", "ta"}:
             preferred_lang = "en"
 
@@ -185,12 +199,15 @@ class ConversationService:
         *,
         conversation_id: str,
         text: str,
+        language_override: str | None = None,
     ) -> list[str]:
         conv_uuid = uuid.UUID(conversation_id)
         conv = db.execute(select(Conversation).where(Conversation.id == conv_uuid)).scalar_one_or_none()
         if conv is None:
             raise LookupError("Conversation not found")
         shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one()
+
+        detected_lang = language_override or detect_language(text, conv.language)
 
         # Persist customer message first
         masked_text = mask_for_display(text)
@@ -200,7 +217,7 @@ class ConversationService:
                 sender=MessageSender.CUSTOMER.value,
                 body_encrypted=encrypt_text(text),
                 body_masked=masked_text,
-                language=detect_language(text, conv.language),
+                language=detected_lang,
             )
         )
         conv.last_customer_message_at = now_utc()
@@ -223,7 +240,7 @@ class ConversationService:
             return []
 
         tms_api_key = decrypt_text(conv.tms_credential_ciphertext) if conv.tms_credential_ciphertext else ""
-        conv.language = detect_language(text, conv.language)
+        conv.language = detected_lang
         slots = dict(conv.pending_slots or {})
 
         # 1. Abuse -> polite close (check before STOP so "stop wasting my time" isn't misclassified)

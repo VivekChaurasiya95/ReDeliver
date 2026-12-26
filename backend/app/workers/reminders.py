@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import now_utc
 from app.core.config import get_settings
-from app.core.security import encrypt_text
-from app.db.models import Conversation, Message
+from app.core.security import decrypt_text, encrypt_text
+from app.db.models import Conversation, Message, Shipment
 from app.domain.enums import ConversationState, MessageSender, Outcome
+from app.integrations.whatsapp.client import WhatsAppClient
 from app.services.action_service import add_timeline_event
 from app.services.privacy_service import mask_for_display
 
@@ -78,3 +79,49 @@ def process_reminders_and_no_reply(db: Session) -> dict[str, int]:
 
     db.commit()
     return {"reminders_sent": sent_reminders, "marked_no_reply": marked_no_reply}
+
+
+async def process_reminders_and_dispatch_whatsapp(db: Session) -> dict[str, int]:
+    """Run reminder/no_reply state transitions and dispatch new reminders to WhatsApp if configured."""
+    before_ids = set(
+        db.execute(
+            select(Conversation.id).where(Conversation.reminder_count == 0)
+        ).scalars().all()
+    )
+    result = process_reminders_and_no_reply(db)
+    wa = WhatsAppClient()
+    if result["reminders_sent"] > 0 and wa.is_configured():
+        newly_reminded = db.execute(
+            select(Conversation).where(
+                Conversation.id.in_(before_ids),
+                Conversation.reminder_count == 1,
+                Conversation.opted_out_at.is_(None),
+            )
+        ).scalars().all()
+        for conv in newly_reminded:
+            shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one_or_none()
+            if not shipment or not shipment.phone_encrypted:
+                continue
+            reminder_text = "Quick reminder regarding your pending delivery. Please reply with your preference or reply STOP to opt out."
+            try:
+                await wa.send_text_message(decrypt_text(shipment.phone_encrypted), reminder_text)
+                add_timeline_event(
+                    db,
+                    shipment_id=conv.shipment_id,
+                    conversation_id=conv.id,
+                    event_type="WHATSAPP_REMINDER_SENT",
+                    summary_masked="Dispatched reminder to WhatsApp",
+                    actor_type="system",
+                )
+            except Exception as exc:
+                logger.warning("WhatsApp reminder dispatch failed: %s", type(exc).__name__)
+                add_timeline_event(
+                    db,
+                    shipment_id=conv.shipment_id,
+                    conversation_id=conv.id,
+                    event_type="WHATSAPP_REMINDER_FAILED",
+                    summary_masked=f"WhatsApp reminder failed ({type(exc).__name__})",
+                    actor_type="system",
+                )
+        db.commit()
+    return result

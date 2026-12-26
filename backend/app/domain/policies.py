@@ -92,8 +92,26 @@ def detect_language(text: str, fallback: str = Language.EN.value) -> str:
     # Tamil script range: U+0B80..U+0BFF
     if any("\u0b80" <= ch <= "\u0bff" for ch in text):
         return Language.TA.value
-    # Devanagari script range: U+0900..U+097F
+    # Telugu script range: U+0C00..U+0C7F
+    if any("\u0c00" <= ch <= "\u0c7f" for ch in text):
+        return Language.TE.value
+    # Malayalam script range: U+0D00..U+0D7F
+    if any("\u0d00" <= ch <= "\u0d7f" for ch in text):
+        return Language.ML.value
+    # Kannada script range: U+0C80..U+0CFF
+    if any("\u0c80" <= ch <= "\u0cff" for ch in text):
+        return Language.KN.value
+    # Bengali script range: U+0980..U+09FF
+    if any("\u0980" <= ch <= "\u09ff" for ch in text):
+        return Language.BN.value
+    # Gujarati script range: U+0A80..U+0AFF
+    if any("\u0a80" <= ch <= "\u0aff" for ch in text):
+        return Language.GU.value
+    # Devanagari script range: U+0900..U+097F (Marathi vs Hindi)
     if any("\u0900" <= ch <= "\u097f" for ch in text):
+        marathi_markers = re.compile(r"(?:मला|माझा|माझी|उद्या|सकाळी|दुपारी|संध्याकाळी|पत्ता|नाही|होय|कृपया|आहे|येथे)")
+        if marathi_markers.search(text):
+            return Language.MR.value
         return Language.HI.value
     hinglish_markers = re.compile(
         r"\b(haan|nahi|kal|parso|bhejo|kardo|kar\s+do|theek|bhai|mera|ghar|subah|shaam|dopahar|aaj)\b",

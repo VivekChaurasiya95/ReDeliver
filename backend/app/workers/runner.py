@@ -12,7 +12,7 @@ from app.db.session import SessionLocal
 from app.services.ingestion_service import IngestionService
 from app.workers.outbox import process_outbox
 from app.workers.reconcile import reconcile_unknown_actions
-from app.workers.reminders import process_reminders_and_no_reply
+from app.workers.reminders import process_reminders_and_dispatch_whatsapp
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,7 @@ async def run_worker_cycle() -> None:
             )
         await reconcile_unknown_actions(db)
         await process_outbox(db)
-        process_reminders_and_no_reply(db)
+        await process_reminders_and_dispatch_whatsapp(db)
     except Exception as exc:
         logger.warning("Worker cycle error: %s", type(exc).__name__)
     finally:

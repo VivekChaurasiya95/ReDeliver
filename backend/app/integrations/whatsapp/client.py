@@ -67,3 +67,68 @@ class WhatsAppClient:
             resp = await client.post(url, headers=headers, json=payload)
             resp.raise_for_status()
             return resp.json()
+
+    async def download_media(self, media_id: str) -> tuple[bytes, str]:
+        """Download inbound WhatsApp voice/audio media bytes by media ID."""
+        if not self.is_configured():
+            raise RuntimeError("WhatsApp Cloud API is not configured")
+        meta_url = f"https://graph.facebook.com/{self.settings.whatsapp_api_version}/{media_id}"
+        headers = {"Authorization": f"Bearer {self.settings.whatsapp_access_token}"}
+        async with httpx.AsyncClient(timeout=20.0, transport=self._transport) as client:
+            meta_resp = await client.get(meta_url, headers=headers)
+            meta_resp.raise_for_status()
+            meta = meta_resp.json()
+            download_url = meta["url"]
+            mime_type = meta.get("mime_type", "audio/ogg")
+            media_resp = await client.get(download_url, headers=headers)
+            media_resp.raise_for_status()
+            return media_resp.content, mime_type
+
+    async def upload_media(
+        self,
+        media_bytes: bytes,
+        *,
+        mime_type: str = "audio/mpeg",
+        filename: str = "reply.mp3",
+    ) -> str:
+        """Upload synthesized voice audio to WhatsApp Cloud API and return media ID."""
+        if not self.is_configured():
+            raise RuntimeError("WhatsApp Cloud API is not configured")
+        url = (
+            f"https://graph.facebook.com/{self.settings.whatsapp_api_version}/"
+            f"{self.settings.whatsapp_phone_number_id}/media"
+        )
+        headers = {"Authorization": f"Bearer {self.settings.whatsapp_access_token}"}
+        files = {"file": (filename, media_bytes, mime_type)}
+        data = {"messaging_product": "whatsapp", "type": mime_type}
+        async with httpx.AsyncClient(timeout=25.0, transport=self._transport) as client:
+            resp = await client.post(url, headers=headers, data=data, files=files)
+            resp.raise_for_status()
+            return str(resp.json()["id"])
+
+    async def send_audio_message(self, to_phone: str, media_id: str) -> dict[str, Any]:
+        """Send an uploaded audio/voice message to a WhatsApp user."""
+        if not self.is_configured():
+            return {"status": "skipped", "reason": "whatsapp_not_configured"}
+        digits = "".join(ch for ch in to_phone if ch.isdigit())
+        if len(digits) == 10:
+            digits = f"91{digits}"
+        url = (
+            f"https://graph.facebook.com/{self.settings.whatsapp_api_version}/"
+            f"{self.settings.whatsapp_phone_number_id}/messages"
+        )
+        headers = {
+            "Authorization": f"Bearer {self.settings.whatsapp_access_token}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": digits,
+            "type": "audio",
+            "audio": {"id": media_id},
+        }
+        async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            return resp.json()

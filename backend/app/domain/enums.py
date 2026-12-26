@@ -14,6 +14,12 @@ class Language(str, Enum):
     HINGLISH = "hinglish"
     HI = "hi"
     TA = "ta"
+    TE = "te"
+    MR = "mr"
+    ML = "ml"
+    KN = "kn"
+    BN = "bn"
+    GU = "gu"
 
 
 class Outcome(str, Enum):
