@@ -30,3 +30,4 @@ dataset/
 *.log
 .DS_Store
 Thumbs.db
+.gsd-graph/
