@@ -1,0 +1,51 @@
+import uuid
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.auth import router as auth_router
+from app.api.customer_chat import router as customer_chat_router
+from app.api.eval import router as eval_router
+from app.api.health import router as health_router
+from app.api.ops import router as ops_router
+from app.api.webhooks import router as webhooks_router
+from app.api.whatsapp import router as whatsapp_router
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+
+settings = get_settings()
+configure_logging(settings.log_level)
+
+app = FastAPI(title="ReDeliver — Dellivery NDR Rescue", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_origin],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    request_id = str(uuid.uuid4())
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "An unexpected error occurred.",
+                "request_id": request_id,
+            }
+        },
+    )
+
+
+app.include_router(health_router)
+app.include_router(auth_router)
+app.include_router(eval_router)
+app.include_router(customer_chat_router)
+app.include_router(ops_router)
+app.include_router(webhooks_router)
+app.include_router(whatsapp_router)

@@ -1,0 +1,84 @@
+import logging
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import hmac_fingerprint
+from app.db.models import Conversation, Shipment
+from app.db.session import get_db
+from app.integrations.whatsapp.client import WhatsAppClient, normalize_phone_digits
+from app.services.conversation_service import ConversationService
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/webhooks", tags=["whatsapp"])
+
+
+@router.get("/whatsapp")
+def verify_whatsapp_webhook(
+    hub_mode: str | None = Query(default=None, alias="hub.mode"),
+    hub_verify_token: str | None = Query(default=None, alias="hub.verify_token"),
+    hub_challenge: str | None = Query(default=None, alias="hub.challenge"),
+) -> Response:
+    expected = get_settings().whatsapp_verify_token
+    if not expected or hub_mode != "subscribe" or hub_verify_token != expected:
+        raise HTTPException(status_code=403, detail="Webhook verification failed")
+    return Response(content=hub_challenge or "", media_type="text/plain")
+
+
+@router.post("/whatsapp")
+async def receive_whatsapp_webhook(
+    request: Request,
+    x_hub_signature_256: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    raw_body = await request.body()
+    wa_client = WhatsAppClient()
+    if not wa_client.verify_signature(raw_body, x_hub_signature_256):
+        raise HTTPException(status_code=401, detail="Invalid WhatsApp webhook signature")
+
+    payload = await request.json()
+    processed = 0
+    replies_sent = 0
+    conv_service = ConversationService()
+
+    for entry in payload.get("entry", []):
+        for change in entry.get("changes", []):
+            value = change.get("value", {})
+            for msg in value.get("messages", []):
+                if msg.get("type") != "text":
+                    continue
+                sender_phone = msg.get("from", "")
+                text_body = (msg.get("text") or {}).get("body", "").strip()
+                if not sender_phone or not text_body:
+                    continue
+
+                normalized = normalize_phone_digits(sender_phone)
+                p_hash = hmac_fingerprint(normalized)
+
+                # Find most recent conversation for this customer phone hash
+                conv = db.execute(
+                    select(Conversation)
+                    .join(Shipment, Conversation.shipment_id == Shipment.id)
+                    .where(Shipment.phone_hash == p_hash)
+                    .order_by(Conversation.updated_at.desc())
+                    .limit(1)
+                ).scalar_one_or_none()
+
+                if conv is None:
+                    logger.info("No active shipment conversation matched inbound WhatsApp message")
+                    continue
+
+                replies = await conv_service.process_customer_message(
+                    db, conversation_id=str(conv.id), text=text_body
+                )
+                processed += 1
+                for reply_text in replies:
+                    if wa_client.is_configured():
+                        await wa_client.send_text_message(sender_phone, reply_text)
+                        replies_sent += 1
+
+    return {"status": "ok", "processed": processed, "replies_sent": replies_sent}

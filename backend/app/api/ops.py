@@ -1,0 +1,364 @@
+from datetime import datetime
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.auth import OperatorPrincipal, require_ops_access, require_ops_lead
+from app.core.clock import now_utc
+from app.core.config import get_settings
+from app.core.security import decrypt_text, encrypt_text, mask_awb
+from app.db.models import Action, Conversation, Message, PollerCursor, Shipment, TimelineEvent
+from app.db.session import get_db
+from app.domain.enums import ConversationState, MessageSender
+from app.integrations.whatsapp.client import WhatsAppClient
+from app.services.action_service import add_timeline_event
+from app.services.brand_service import BrandService
+from app.services.ingestion_service import IngestionService
+from app.services.metrics_service import MetricsService
+from app.services.privacy_service import mask_for_display
+from app.workers.outbox import retry_single_action
+
+router = APIRouter(prefix="/api/ops", tags=["ops"], dependencies=[Depends(require_ops_access)])
+
+
+class HumanMessageRequest(BaseModel):
+    text: str = Field(..., min_length=1)
+    operator_name: str = "ops_agent"
+
+
+class BrandUpsertRequest(BaseModel):
+    name: str = Field(..., min_length=1)
+    tone_config: dict[str, Any] | None = None
+    allowed_languages: list[str] | None = None
+    policy_config: dict[str, Any] | None = None
+
+
+class PollerTriggerRequest(BaseModel):
+    tms_api_key: str | None = None
+
+
+@router.get("/shipments")
+def list_ops_shipments(
+    status: str | None = None,
+    reason_code: str | None = None,
+    brand: str | None = None,
+    language: str | None = None,
+    awb: str | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    stmt = select(Shipment).order_by(Shipment.updated_at.desc())
+    if status:
+        stmt = stmt.where(Shipment.status == status)
+    if reason_code:
+        stmt = stmt.where(Shipment.reason_code == reason_code)
+    if brand:
+        stmt = stmt.where(Shipment.brand_name == brand)
+    if awb:
+        stmt = stmt.where(Shipment.awb.ilike(f"%{awb}%"))
+
+    # Language lives on the latest conversation, so apply it before limiting the result set.
+    shipments = db.execute(stmt).scalars().all()
+    items = []
+    for s in shipments:
+        latest_conv = db.execute(
+            select(Conversation)
+            .where(Conversation.shipment_id == s.id)
+            .order_by(Conversation.updated_at.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if language and (not latest_conv or latest_conv.language != language):
+            continue
+        items.append({
+            "shipment_id": str(s.id),
+            "awb": s.awb,
+            "awb_masked": mask_awb(s.awb),
+            "brand": s.brand_name,
+            "reason_code": s.reason_code,
+            "status": s.status,
+            "payment_mode": s.payment_mode,
+            "cod_inr": round(s.cod_amount_paise / 100, 2),
+            "attempted_at": s.attempted_at.isoformat() if s.attempted_at else None,
+            "conversation_id": str(latest_conv.id) if latest_conv else None,
+            "conversation_state": latest_conv.state if latest_conv else "UNCONTACTED",
+            "language": latest_conv.language if latest_conv else (s.preferred_language or "en"),
+            "outcome": latest_conv.outcome if latest_conv else None,
+            "human_takeover": bool(latest_conv and latest_conv.human_takeover_at),
+            "opted_out": bool(latest_conv and latest_conv.opted_out_at),
+            "reminder_count": latest_conv.reminder_count if latest_conv else 0,
+        })
+        if len(items) >= limit:
+            break
+    return {"items": items, "count": len(items)}
+
+
+@router.get("/conversations/{conversation_id}")
+def get_ops_conversation(conversation_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    conv = db.execute(select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))).scalar_one_or_none()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one()
+    messages = db.execute(
+        select(Message).where(Message.conversation_id == conv.id).order_by(Message.created_at.asc())
+    ).scalars().all()
+    timeline = db.execute(
+        select(TimelineEvent).where(TimelineEvent.shipment_id == shipment.id).order_by(TimelineEvent.created_at.asc())
+    ).scalars().all()
+    actions = db.execute(
+        select(Action).where(Action.conversation_id == conv.id).order_by(Action.created_at.asc())
+    ).scalars().all()
+
+    return {
+        "conversation_id": str(conv.id),
+        "awb": shipment.awb,
+        "awb_masked": mask_awb(shipment.awb),
+        "brand": shipment.brand_name,
+        "reason_code": shipment.reason_code,
+        "state": conv.state,
+        "language": conv.language,
+        "outcome": conv.outcome,
+        "reminder_count": conv.reminder_count,
+        "human_takeover": conv.human_takeover_at is not None,
+        "opted_out": conv.opted_out_at is not None,
+        "created_at": conv.created_at.isoformat(),
+        "last_activity_at": conv.updated_at.isoformat() if conv.updated_at else None,
+        "shipment": {
+            "status": shipment.status,
+            "payment_mode": shipment.payment_mode,
+            "cod_inr": round(shipment.cod_amount_paise / 100, 2),
+            "attempted_at": shipment.attempted_at.isoformat() if shipment.attempted_at else None,
+        },
+        "messages": [
+            {
+                "id": str(m.id),
+                "sender": m.sender,
+                "text": m.body_masked,
+                "language": m.language,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in messages
+        ],
+        "actions": [
+            {
+                "id": str(a.id),
+                "action_type": a.action_type,
+                "status": a.status,
+                "attempt_count": a.attempt_count,
+                "last_error_code": a.last_error_code,
+                "updated_at": a.updated_at.isoformat(),
+            }
+            for a in actions
+        ],
+        "timeline": [
+            {
+                "id": str(t.id),
+                "event_type": t.event_type,
+                "summary": t.summary_masked,
+                "actor_type": t.actor_type,
+                "created_at": t.created_at.isoformat(),
+            }
+            for t in timeline
+        ],
+    }
+
+
+@router.post("/conversations/{conversation_id}/takeover")
+def takeover_conversation(
+    conversation_id: str,
+    principal: OperatorPrincipal = Depends(require_ops_access),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    conv = db.execute(select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))).scalar_one_or_none()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    conv.human_takeover_at = now_utc()
+    conv.state = ConversationState.HUMAN_TAKEOVER.value
+    add_timeline_event(
+        db,
+        shipment_id=conv.shipment_id,
+        conversation_id=conv.id,
+        event_type="HUMAN_TAKEOVER",
+        summary_masked=f"{principal.name} ({principal.role}) took over conversation; automation paused",
+        actor_type="human",
+        metadata_redacted={"operator_email": principal.email, "role": principal.role},
+    )
+    db.commit()
+    return {"status": "taken_over", "state": conv.state}
+
+
+@router.post("/conversations/{conversation_id}/release")
+def release_conversation(
+    conversation_id: str,
+    principal: OperatorPrincipal = Depends(require_ops_access),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    conv = db.execute(select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))).scalar_one_or_none()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.opted_out_at is not None:
+        raise HTTPException(status_code=409, detail="Cannot release opted-out conversation to automation")
+    conv.human_takeover_at = None
+    conv.state = ConversationState.WAITING_FOR_CUSTOMER.value
+    add_timeline_event(
+        db,
+        shipment_id=conv.shipment_id,
+        conversation_id=conv.id,
+        event_type="HUMAN_RELEASED",
+        summary_masked=f"{principal.name} ({principal.role}) released conversation back to automation",
+        actor_type="human",
+        metadata_redacted={"operator_email": principal.email, "role": principal.role},
+    )
+    db.commit()
+    return {"status": "released", "state": conv.state}
+
+
+@router.post("/conversations/{conversation_id}/messages")
+async def send_human_message(
+    conversation_id: str,
+    payload: HumanMessageRequest,
+    principal: OperatorPrincipal = Depends(require_ops_access),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    conv = db.execute(select(Conversation).where(Conversation.id == uuid.UUID(conversation_id))).scalar_one_or_none()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.opted_out_at is not None:
+        raise HTTPException(status_code=409, detail="Customer has opted out (STOP)")
+
+    masked = mask_for_display(payload.text)
+    db.add(
+        Message(
+            conversation_id=conv.id,
+            sender=MessageSender.HUMAN.value,
+            body_encrypted=encrypt_text(payload.text),
+            body_masked=masked,
+            language=conv.language,
+            metadata_redacted={"operator_email": principal.email, "role": principal.role},
+        )
+    )
+    add_timeline_event(
+        db,
+        shipment_id=conv.shipment_id,
+        conversation_id=conv.id,
+        event_type="HUMAN_MESSAGE",
+        summary_masked=f"{principal.name} sent message",
+        actor_type="human",
+        metadata_redacted={"operator_email": principal.email, "role": principal.role},
+    )
+    db.commit()
+
+    wa = WhatsAppClient()
+    if wa.is_configured():
+        shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one_or_none()
+        if shipment and shipment.phone_encrypted:
+            await wa.send_text_message(decrypt_text(shipment.phone_encrypted), payload.text)
+
+    return {"status": "sent", "text": masked}
+
+
+@router.get("/channels/whatsapp/status")
+def get_whatsapp_channel_status() -> dict[str, Any]:
+    wa = WhatsAppClient()
+    pid = get_settings().whatsapp_phone_number_id
+    masked_pid = f"***{pid[-4:]}" if len(pid) >= 4 else ("***" if pid else None)
+    return {
+        "configured": wa.is_configured(),
+        "api_version": get_settings().whatsapp_api_version,
+        "phone_number_id_masked": masked_pid,
+    }
+
+
+@router.get("/metrics")
+def get_ops_metrics(
+    from_date: datetime | None = None,
+    to_date: datetime | None = None,
+    brand: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return MetricsService().compute_metrics(db, from_date=from_date, to_date=to_date, brand=brand)
+
+
+@router.get("/brands")
+def list_ops_brands(db: Session = Depends(get_db)) -> dict[str, Any]:
+    brands = BrandService().list_brands(db)
+    return {
+        "items": [
+            {
+                "id": str(b.id),
+                "name": b.name,
+                "tone_config": b.tone_config,
+                "allowed_languages": b.allowed_languages,
+                "policy_config": b.policy_config,
+            }
+            for b in brands
+        ]
+    }
+
+
+@router.post("/brands")
+def upsert_ops_brand(
+    payload: BrandUpsertRequest,
+    principal: OperatorPrincipal = Depends(require_ops_lead),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    b = BrandService().upsert_brand(
+        db,
+        name=payload.name,
+        tone_config=payload.tone_config,
+        allowed_languages=payload.allowed_languages,
+        policy_config=payload.policy_config,
+    )
+    return {
+        "id": str(b.id),
+        "name": b.name,
+        "tone_config": b.tone_config,
+        "allowed_languages": b.allowed_languages,
+        "policy_config": b.policy_config,
+    }
+
+
+@router.get("/poller/status")
+def get_poller_status(db: Session = Depends(get_db)) -> dict[str, Any]:
+    cursor = db.get(PollerCursor, "tms_ndr_open")
+    return {
+        "feed_name": "tms_ndr_open",
+        "last_page_or_cursor": cursor.last_page_or_cursor if cursor else None,
+        "last_success_at": cursor.last_success_at.isoformat() if cursor and cursor.last_success_at else None,
+        "environment": get_settings().app_env,
+    }
+
+
+@router.post("/poller/trigger")
+async def trigger_poller(
+    payload: PollerTriggerRequest | None = None,
+    principal: OperatorPrincipal = Depends(require_ops_lead),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    api_key = (payload.tms_api_key if payload else None) or get_settings().tms_dev_api_key
+    if not api_key:
+        raise HTTPException(status_code=400, detail="TMS API key required to trigger poller")
+    count = await IngestionService().poll_open_ndrs(db, api_key=api_key, per_page=get_settings().ndr_per_page)
+    return {"status": "ok", "ingested_count": count}
+
+
+@router.post("/actions/{action_id}/retry")
+async def retry_ops_action(action_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        action_uuid = uuid.UUID(action_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid action ID") from exc
+    action = db.execute(select(Action).where(Action.id == action_uuid)).scalar_one_or_none()
+    if action is None:
+        raise HTTPException(status_code=404, detail="Action not found")
+    updated = await retry_single_action(db, action)
+    return {
+        "id": str(updated.id),
+        "action_type": updated.action_type,
+        "status": updated.status,
+        "attempt_count": updated.attempt_count,
+        "last_error_code": updated.last_error_code,
+    }
