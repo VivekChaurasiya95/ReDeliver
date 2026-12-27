@@ -16,6 +16,8 @@
   </p>
 
   <p>
+    <a href="https://redeliver-pi.vercel.app"><strong>Live App (Vercel)</strong></a> •
+    <a href="https://redeliver-cydp.onrender.com/docs"><strong>Live API Docs (Render)</strong></a> •
     <a href="#-architecture">Architecture</a> •
     <a href="#-key-capabilities">Capabilities</a> •
     <a href="#-quick-start">Quick Start</a> •
@@ -192,11 +194,13 @@ cd d:\Projects\ReDeliver\backend
 
 ## 🚢 Production Deployment
 
-- **Docker Compose (Full Stack):** `docker compose -f docker-compose.prod.yml up -d --build` (runs PostgreSQL, FastAPI API, Background Worker, and Next.js).
-- **Render + Vercel:** Use [`render.yaml`](render.yaml) for `redeliver-api`, `redeliver-worker`, and `redeliver-db`, and deploy `frontend/` to Vercel with `NEXT_PUBLIC_API_BASE_URL` set to your API domain.
-- **Bootstrap First Production Admin:**
+- **Live Stack:** Frontend on **Vercel** (`https://redeliver-pi.vercel.app`), FastAPI backend on **Render** (`https://redeliver-cydp.onrender.com`), and PostgreSQL 16 on **Neon**.
+- **Vercel (Frontend):** Set Root Directory to `frontend` and `NEXT_PUBLIC_API_BASE_URL=https://redeliver-cydp.onrender.com`.
+- **Render (Backend):** Build Command `pip install -r requirements.txt`, Start Command `cd backend && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT`, with `DATABASE_URL` (Neon), `APP_ENV=production`, `OPS_REQUIRE_LOGIN=true`, `APP_BASE_URL=https://redeliver-cydp.onrender.com`, and `FRONTEND_ORIGIN=https://redeliver-pi.vercel.app` (or use [`render.yaml`](render.yaml) for API + Background Worker).
+- **Docker Compose (Self-Hosted Full Stack):** `docker compose -f docker-compose.prod.yml up -d --build` (runs PostgreSQL, FastAPI API, Background Worker, and Next.js).
+- **Bootstrap Production Admin:**
   ```powershell
-  python -m app.cli create-admin --email ops@company.com --name "Ops Lead" --password "StrongPassword123"
+  python -m app.cli create-admin --email ops@redeliver.in --name "Vivek Chaurasiya" --role ops_lead --password "YourStrongPassword123!"
   ```
 
 ---
@@ -239,7 +243,7 @@ In development (`APP_ENV=development`), ReDeliver seeds two pilot operator accou
 | **Ops Lead** (`ops_lead`) | `lead@redeliver.in` | `redeliver123` | Full Rescue Desk, Sync NDRs, Brand Config, Team Management |
 | **Desk Agent** (`desk_agent`) | `agent@redeliver.in` | `redeliver123` | Rescue Desk queue, Human Takeover, Text/Voice Replies, TMS Retry |
 
-*(In `APP_ENV=production`, dev seeding is disabled; create your first `ops_lead` via `python -m app.cli create-admin ...`.)*
+*(In `APP_ENV=production`, dev seeding is disabled; use your bootstrapped `ops_lead` account such as `ops@redeliver.in` created via `python -m app.cli create-admin ...`.)*
 
 ---
 
