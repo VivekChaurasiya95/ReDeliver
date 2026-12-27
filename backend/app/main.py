@@ -67,6 +67,11 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
 
 
+@app.api_route("/", methods=["GET", "HEAD"])
+async def root() -> dict[str, str]:
+    return {"service": "ReDeliver API", "status": "ok", "health": "/health", "docs": "/docs"}
+
+
 app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(eval_router)

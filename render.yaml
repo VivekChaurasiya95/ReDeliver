@@ -1,9 +1,3 @@
-databases:
-  - name: redeliver-db
-    plan: starter
-    databaseName: redeliver
-    user: redeliver
-
 services:
   - type: web
     name: redeliver-api
@@ -18,22 +12,22 @@ services:
       - key: OPS_REQUIRE_LOGIN
         value: "true"
       - key: DATABASE_URL
-        fromDatabase:
-          name: redeliver-db
-          property: connectionString
+        sync: false
       - key: APP_ENCRYPTION_KEY
         generateValue: true
       - key: OPS_API_KEY
         generateValue: true
       - key: WEBHOOK_SECRET
         generateValue: true
+      - key: APP_BASE_URL
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
       - key: LLM_PROVIDER
         value: gemini
       - key: LLM_MODEL
         value: gemini-2.5-flash
       - key: LLM_API_KEY
-        sync: false
-      - key: FRONTEND_ORIGIN
         sync: false
       - key: WHATSAPP_VERIFY_TOKEN
         sync: false
@@ -43,6 +37,16 @@ services:
         sync: false
       - key: WHATSAPP_APP_SECRET
         sync: false
+      - key: WHATSAPP_NDR_TEMPLATE_NAME
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: ENABLE_NO_REPLY_VOICE_CALL
+        value: "true"
 
   - type: worker
     name: redeliver-worker
@@ -55,10 +59,10 @@ services:
       - key: APP_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: redeliver-db
-          property: connectionString
+        sync: false
       - key: APP_ENCRYPTION_KEY
+        sync: false
+      - key: APP_BASE_URL
         sync: false
       - key: LLM_PROVIDER
         value: gemini
@@ -70,3 +74,13 @@ services:
         sync: false
       - key: WHATSAPP_PHONE_NUMBER_ID
         sync: false
+      - key: WHATSAPP_NDR_TEMPLATE_NAME
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
+      - key: ENABLE_NO_REPLY_VOICE_CALL
+        value: "true"
