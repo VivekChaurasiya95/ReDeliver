@@ -29,7 +29,7 @@ def seed_default_operators(db: Session) -> None:
     if get_settings().app_env == "production":
         return
     defaults = [
-        ("lead@redeliver.in", "Ritu Malhotra (Ops Lead)", "ops_lead", "redeliver123"),
+        ("lead@redeliver.in", "Vivek Chaurasiya (Ops Lead)", "ops_lead", "redeliver123"),
         ("agent@redeliver.in", "Desk Agent", "desk_agent", "redeliver123"),
     ]
     created = False
@@ -64,7 +64,7 @@ def login_operator(payload: LoginRequest, response: Response, db: Session = Depe
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
-        samesite="lax",
+        samesite="none" if is_prod else "lax",
         secure=is_prod,
         max_age=SESSION_TTL_SECONDS,
         path="/",
@@ -74,7 +74,13 @@ def login_operator(payload: LoginRequest, response: Response, db: Session = Depe
 
 @router.post("/logout")
 def logout_operator(response: Response) -> dict[str, str]:
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    is_prod = get_settings().app_env == "production"
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        samesite="none" if is_prod else "lax",
+        secure=is_prod,
+    )
     return {"status": "logged_out"}
 
 
