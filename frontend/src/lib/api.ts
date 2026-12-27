@@ -9,7 +9,7 @@ import type {
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 const REQUEST_TIMEOUT_MS = 60000;
-const SYNC_TIMEOUT_MS = 120000;
+const SYNC_TIMEOUT_MS = 300000;
 const VOICE_TIMEOUT_MS = 60000;
 
 export class ApiError extends Error {

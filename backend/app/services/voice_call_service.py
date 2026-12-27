@@ -53,10 +53,13 @@ class VoiceCallService:
 
         call_sid: str | None = None
         provider = "sandbox_voice"
+        provider_detail: str | None = None
         if self.is_twilio_configured() and shipment.phone_encrypted:
             raw_phone = decrypt_text(shipment.phone_encrypted)
             digits = "".join(ch for ch in raw_phone if ch.isdigit())
             to_e164 = f"+91{digits}" if len(digits) == 10 else (f"+{digits}" if digits else raw_phone)
+            from_digits = "".join(ch for ch in self.settings.twilio_from_number if ch.isdigit())
+            from_e164 = f"+{from_digits}" if from_digits else self.settings.twilio_from_number.strip()
             twiml_url = f"{self.settings.app_base_url.rstrip('/')}/api/webhooks/voice/twiml/{conv.id}"
             twilio_url = (
                 f"https://api.twilio.com/2010-04-01/Accounts/"
@@ -72,13 +75,29 @@ class VoiceCallService:
                         twilio_url,
                         data={
                             "To": to_e164,
-                            "From": self.settings.twilio_from_number,
+                            "From": from_e164,
                             "Url": twiml_url,
                         },
                     )
                     resp.raise_for_status()
                     call_sid = resp.json().get("sid")
                     provider = "twilio"
+            except httpx.HTTPStatusError as exc:
+                err_code = None
+                err_msg = None
+                try:
+                    err_body = exc.response.json()
+                    err_code = err_body.get("code")
+                    err_msg = err_body.get("message")
+                except Exception:
+                    pass
+                provider_detail = f"HTTP {exc.response.status_code}" + (f" (code {err_code})" if err_code else "")
+                logger.warning(
+                    "Twilio outbound call rejected (%s): %s",
+                    provider_detail,
+                    err_msg or "Check Twilio Trial verified caller IDs / Geo Permissions",
+                )
+                provider = f"twilio_fallback:{exc.response.status_code}"
             except Exception as exc:
                 logger.warning("Twilio outbound call failed (%s)", type(exc).__name__)
                 provider = f"twilio_error:{type(exc).__name__}"
