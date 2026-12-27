@@ -32,6 +32,8 @@ class Brand(Base):
     tone_config: Mapped[dict[str, Any]] = mapped_column(JSONVariant, default=dict, nullable=False)
     allowed_languages: Mapped[list[str]] = mapped_column(JSONVariant, default=lambda: ["en", "hinglish", "hi", "ta"], nullable=False)
     policy_config: Mapped[dict[str, Any]] = mapped_column(JSONVariant, default=dict, nullable=False)
+    tms_api_key_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    webhook_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc, nullable=False)
 

@@ -17,6 +17,27 @@ from app.core.logging import configure_logging
 settings = get_settings()
 configure_logging(settings.log_level)
 
+if settings.sentry_dsn:
+    try:
+        import sentry_sdk
+
+        def _scrub_sentry_event(event, hint):  # type: ignore[no-untyped-def]
+            req = event.get("request")
+            if isinstance(req, dict) and isinstance(req.get("headers"), dict):
+                for h in list(req["headers"].keys()):
+                    if h.lower() in {"authorization", "x-ops-key", "cookie", "x-webhook-secret"}:
+                        req["headers"][h] = "[REDACTED]"
+            return event
+
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn,
+            environment=settings.app_env,
+            send_default_pii=False,
+            before_send=_scrub_sentry_event,
+        )
+    except ImportError:
+        pass
+
 app = FastAPI(title="ReDeliver — Dellivery NDR Rescue", version="0.1.0")
 
 app.add_middleware(

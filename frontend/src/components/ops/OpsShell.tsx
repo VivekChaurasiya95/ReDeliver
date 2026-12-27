@@ -14,6 +14,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  Users,
   X,
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
@@ -69,6 +70,16 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
   const [waTestPhone, setWaTestPhone] = useState("");
   const [waTestBusy, setWaTestBusy] = useState(false);
   const [waTestFeedback, setWaTestFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [teamOpen, setTeamOpen] = useState(false);
+  const [operators, setOperators] = useState<
+    { id: string; email: string; name: string; role: string; is_active: boolean }[]
+  >([]);
+  const [newOpEmail, setNewOpEmail] = useState("");
+  const [newOpName, setNewOpName] = useState("");
+  const [newOpRole, setNewOpRole] = useState<"desk_agent" | "ops_lead">("desk_agent");
+  const [newOpPassword, setNewOpPassword] = useState("");
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [teamBusy, setTeamBusy] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
@@ -79,6 +90,15 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
       .then((res) => setWaStatus(res))
       .catch(() => setWaStatus({ configured: false, phone_number_id_masked: null }));
   }, [opsKey, connectionOpen]);
+
+  useEffect(() => {
+    if (!teamOpen) return;
+    setTeamError(null);
+    opsApi
+      .listOperators(opsKey)
+      .then((res) => setOperators(res.items || []))
+      .catch((err) => setTeamError(err instanceof Error ? err.message : "Could not load operators."));
+  }, [teamOpen, opsKey]);
 
   const sidebar = (
     <div className="flex h-full flex-col border-r border-line bg-sidebar text-ink">
@@ -280,6 +300,11 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            {(!operator || operator.role === "ops_lead") && (
+              <Button variant="ghost" size="sm" icon={<Users className="h-4 w-4" />} onClick={() => setTeamOpen(true)}>
+                <span className="hidden sm:inline">Team</span>
+              </Button>
+            )}
             <Button variant="ghost" size="sm" icon={<HelpCircle className="h-4 w-4" />} onClick={() => setGuideOpen(true)}>
               <span className="hidden sm:inline">Guide</span>
             </Button>
@@ -427,6 +452,114 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
                 messaging.
               </p>
             )}
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={teamOpen}
+        onClose={() => setTeamOpen(false)}
+        title="Operations team"
+        description="Create and manage operator accounts and roles for the Rescue Desk."
+        size="lg"
+        footer={<Button variant="secondary" onClick={() => setTeamOpen(false)}>Close</Button>}
+      >
+        <div className="space-y-4">
+          {teamError && (
+            <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-text">
+              {teamError}
+            </div>
+          )}
+          <form
+            className="grid gap-2 rounded-lg border border-line bg-subtle p-3 sm:grid-cols-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setTeamBusy(true);
+              setTeamError(null);
+              try {
+                const created = await opsApi.createOperator(
+                  { email: newOpEmail, name: newOpName, role: newOpRole, password: newOpPassword },
+                  opsKey
+                );
+                setOperators((prev) => [...prev, created]);
+                setNewOpEmail("");
+                setNewOpName("");
+                setNewOpPassword("");
+              } catch (err) {
+                setTeamError(err instanceof Error ? err.message : "Failed to add operator.");
+              } finally {
+                setTeamBusy(false);
+              }
+            }}
+          >
+            <Input
+              placeholder="Operator name"
+              required
+              value={newOpName}
+              onChange={(e) => setNewOpName(e.target.value)}
+              className="h-9 text-xs"
+            />
+            <Input
+              type="email"
+              placeholder="operator@company.com"
+              required
+              value={newOpEmail}
+              onChange={(e) => setNewOpEmail(e.target.value)}
+              className="h-9 text-xs"
+            />
+            <select
+              value={newOpRole}
+              onChange={(e) => setNewOpRole(e.target.value as "desk_agent" | "ops_lead")}
+              className="h-9 rounded-lg border border-line bg-card px-2.5 text-xs text-ink"
+            >
+              <option value="desk_agent">Desk Agent</option>
+              <option value="ops_lead">Ops Lead</option>
+            </select>
+            <div className="flex gap-2">
+              <Input
+                type="password"
+                placeholder="Password (8+ chars)"
+                required
+                minLength={8}
+                value={newOpPassword}
+                onChange={(e) => setNewOpPassword(e.target.value)}
+                className="h-9 flex-1 text-xs"
+              />
+              <Button type="submit" size="sm" variant="primary" loading={teamBusy}>
+                Add
+              </Button>
+            </div>
+          </form>
+
+          <div className="max-h-60 space-y-1.5 overflow-y-auto">
+            {operators.map((op) => (
+              <div
+                key={op.id}
+                className="flex items-center justify-between gap-3 rounded-lg border border-line bg-card px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-semibold text-ink">{op.name}</div>
+                  <div className="truncate text-[11px] text-ink-muted">
+                    {op.email} · {op.role.replace("_", " ")}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    try {
+                      const updated = await opsApi.updateOperator(op.id, { is_active: !op.is_active }, opsKey);
+                      setOperators((prev) => prev.map((x) => (x.id === op.id ? updated : x)));
+                    } catch (err) {
+                      setTeamError(err instanceof Error ? err.message : "Failed to update operator.");
+                    }
+                  }}
+                >
+                  {op.is_active ? "Active" : "Disabled"}
+                </Button>
+              </div>
+            ))}
           </div>
         </div>
       </Dialog>

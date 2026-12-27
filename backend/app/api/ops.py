@@ -7,11 +7,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.auth import OperatorPrincipal, require_ops_access, require_ops_lead
+from app.core.auth import OperatorPrincipal, hash_password, require_ops_access, require_ops_lead
 from app.core.clock import now_utc
 from app.core.config import get_settings
 from app.core.security import decrypt_text, encrypt_text, mask_awb
-from app.db.models import Action, Conversation, Message, PollerCursor, Shipment, TimelineEvent
+from app.db.models import Action, Conversation, Message, OperatorUser, PollerCursor, Shipment, TimelineEvent
 from app.db.session import get_db
 from app.domain.enums import ConversationState, MessageSender
 from app.integrations.whatsapp.client import WhatsAppClient
@@ -35,6 +35,21 @@ class BrandUpsertRequest(BaseModel):
     tone_config: dict[str, Any] | None = None
     allowed_languages: list[str] | None = None
     policy_config: dict[str, Any] | None = None
+    tms_api_key: str | None = None
+    webhook_secret: str | None = None
+
+
+class OperatorCreateRequest(BaseModel):
+    email: str = Field(..., min_length=5)
+    name: str = Field(..., min_length=2)
+    role: str = Field(default="desk_agent", pattern="^(desk_agent|ops_lead)$")
+    password: str = Field(..., min_length=8)
+
+
+class OperatorUpdateRequest(BaseModel):
+    is_active: bool | None = None
+    role: str | None = Field(default=None, pattern="^(desk_agent|ops_lead)$")
+    password: str | None = Field(default=None, min_length=8)
 
 
 class PollerTriggerRequest(BaseModel):
@@ -370,6 +385,8 @@ def list_ops_brands(db: Session = Depends(get_db)) -> dict[str, Any]:
                 "tone_config": b.tone_config,
                 "allowed_languages": b.allowed_languages,
                 "policy_config": b.policy_config,
+                "has_tms_api_key": bool(b.tms_api_key_encrypted),
+                "has_webhook_secret": bool(b.webhook_secret_encrypted),
             }
             for b in brands
         ]
@@ -388,6 +405,8 @@ def upsert_ops_brand(
         tone_config=payload.tone_config,
         allowed_languages=payload.allowed_languages,
         policy_config=payload.policy_config,
+        tms_api_key=payload.tms_api_key,
+        webhook_secret=payload.webhook_secret,
     )
     return {
         "id": str(b.id),
@@ -395,6 +414,93 @@ def upsert_ops_brand(
         "tone_config": b.tone_config,
         "allowed_languages": b.allowed_languages,
         "policy_config": b.policy_config,
+        "has_tms_api_key": bool(b.tms_api_key_encrypted),
+        "has_webhook_secret": bool(b.webhook_secret_encrypted),
+    }
+
+
+@router.get("/operators")
+def list_operators(
+    principal: OperatorPrincipal = Depends(require_ops_lead),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    users = db.execute(select(OperatorUser).order_by(OperatorUser.created_at.asc())).scalars().all()
+    return {
+        "items": [
+            {
+                "id": str(u.id),
+                "email": u.email,
+                "name": u.name,
+                "role": u.role,
+                "is_active": u.is_active,
+                "created_at": u.created_at.isoformat(),
+            }
+            for u in users
+        ]
+    }
+
+
+@router.post("/operators")
+def create_operator(
+    payload: OperatorCreateRequest,
+    principal: OperatorPrincipal = Depends(require_ops_lead),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    email = payload.email.strip().lower()
+    existing = db.execute(select(OperatorUser).where(OperatorUser.email == email)).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="An operator with this email already exists")
+    user = OperatorUser(
+        email=email,
+        name=payload.name.strip(),
+        role=payload.role,
+        password_hash=hash_password(payload.password),
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "name": user.name,
+        "role": user.role,
+        "is_active": user.is_active,
+        "created_at": user.created_at.isoformat(),
+    }
+
+
+@router.patch("/operators/{operator_id}")
+def update_operator(
+    operator_id: str,
+    payload: OperatorUpdateRequest,
+    principal: OperatorPrincipal = Depends(require_ops_lead),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        op_uuid = uuid.UUID(operator_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid operator ID") from exc
+    user = db.execute(select(OperatorUser).where(OperatorUser.id == op_uuid)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Operator not found")
+    if payload.is_active is not None:
+        if not payload.is_active and user.email == principal.email:
+            raise HTTPException(status_code=400, detail="Cannot deactivate your own active session")
+        user.is_active = payload.is_active
+    if payload.role is not None:
+        user.role = payload.role
+    if payload.password is not None:
+        user.password_hash = hash_password(payload.password)
+    db.commit()
+    db.refresh(user)
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "name": user.name,
+        "role": user.role,
+        "is_active": user.is_active,
+        "created_at": user.created_at.isoformat(),
     }
 
 

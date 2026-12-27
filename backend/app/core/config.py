@@ -35,7 +35,11 @@ class Settings(BaseSettings):
     whatsapp_phone_number_id: str = ""
     whatsapp_app_secret: str = ""
     whatsapp_api_version: str = "v21.0"
+    whatsapp_ndr_template_name: str = ""
+    whatsapp_template_lang_fallback: str = "en"
 
+    pii_retention_days: int = 30
+    sentry_dsn: str = ""
     log_level: str = "INFO"
 
 

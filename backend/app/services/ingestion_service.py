@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import now_utc
+from app.core.config import get_settings
 from app.core.security import decrypt_text, encrypt_json, encrypt_text, hmac_fingerprint, mask_awb
 from app.db.models import Conversation, Message, PollerCursor, Shipment
 from app.domain.enums import ConversationState, MessageSender
@@ -132,8 +133,22 @@ class IngestionService:
 
         wa = WhatsAppClient()
         if send_whatsapp and wa.is_configured() and shipment.phone_encrypted:
+            phone = decrypt_text(shipment.phone_encrypted)
+            template_name = get_settings().whatsapp_ndr_template_name
             try:
-                await wa.send_text_message(decrypt_text(shipment.phone_encrypted), opening)
+                if template_name:
+                    try:
+                        await wa.send_template_message(
+                            phone,
+                            template_name,
+                            language_code=lang,
+                            body_params=[shipment.brand_name or "Dellivery", mask_awb(shipment.awb)],
+                        )
+                    except Exception:
+                        # Fallback to free-form text if template isn't approved in this language/sandbox
+                        await wa.send_text_message(phone, opening)
+                else:
+                    await wa.send_text_message(phone, opening)
                 add_timeline_event(
                     db,
                     shipment_id=shipment.id,

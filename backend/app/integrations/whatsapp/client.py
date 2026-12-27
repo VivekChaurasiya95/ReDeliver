@@ -68,6 +68,54 @@ class WhatsAppClient:
             resp.raise_for_status()
             return resp.json()
 
+    async def send_template_message(
+        self,
+        to_phone: str,
+        template_name: str,
+        *,
+        language_code: str = "en",
+        body_params: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Send a Meta-approved WhatsApp Utility Template for business-initiated NDR outreach."""
+        if not self.is_configured():
+            return {"status": "skipped", "reason": "whatsapp_not_configured"}
+
+        digits = "".join(ch for ch in to_phone if ch.isdigit())
+        if len(digits) == 10:
+            digits = f"91{digits}"
+
+        meta_lang = "en" if language_code in {"en", "hinglish"} else language_code
+        url = (
+            f"https://graph.facebook.com/{self.settings.whatsapp_api_version}/"
+            f"{self.settings.whatsapp_phone_number_id}/messages"
+        )
+        headers = {
+            "Authorization": f"Bearer {self.settings.whatsapp_access_token}",
+            "Content-Type": "application/json",
+        }
+        template_obj: dict[str, Any] = {
+            "name": template_name,
+            "language": {"code": meta_lang},
+        }
+        if body_params:
+            template_obj["components"] = [
+                {
+                    "type": "body",
+                    "parameters": [{"type": "text", "text": p} for p in body_params],
+                }
+            ]
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": digits,
+            "type": "template",
+            "template": template_obj,
+        }
+        async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            return resp.json()
+
     async def download_media(self, media_id: str) -> tuple[bytes, str]:
         """Download inbound WhatsApp voice/audio media bytes by media ID."""
         if not self.is_configured():
@@ -127,6 +175,54 @@ class WhatsAppClient:
             "to": digits,
             "type": "audio",
             "audio": {"id": media_id},
+        }
+        async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            return resp.json()
+
+    async def send_template_message(
+        self,
+        to_phone: str,
+        template_name: str,
+        *,
+        language_code: str = "en",
+        body_params: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Send a Meta-approved WhatsApp Utility Template for business-initiated NDR outreach."""
+        if not self.is_configured():
+            return {"status": "skipped", "reason": "whatsapp_not_configured"}
+
+        digits = "".join(ch for ch in to_phone if ch.isdigit())
+        if len(digits) == 10:
+            digits = f"91{digits}"
+
+        meta_lang = "en" if language_code in {"en", "hinglish"} else language_code
+        url = (
+            f"https://graph.facebook.com/{self.settings.whatsapp_api_version}/"
+            f"{self.settings.whatsapp_phone_number_id}/messages"
+        )
+        headers = {
+            "Authorization": f"Bearer {self.settings.whatsapp_access_token}",
+            "Content-Type": "application/json",
+        }
+        template_obj: dict[str, Any] = {
+            "name": template_name,
+            "language": {"code": meta_lang},
+        }
+        if body_params:
+            template_obj["components"] = [
+                {
+                    "type": "body",
+                    "parameters": [{"type": "text", "text": p} for p in body_params],
+                }
+            ]
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": digits,
+            "type": "template",
+            "template": template_obj,
         }
         async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
             resp = await client.post(url, headers=headers, json=payload)

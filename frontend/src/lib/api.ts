@@ -256,6 +256,38 @@ export const opsApi = {
       phone_number_id_masked: string | null;
     }>("/api/ops/channels/whatsapp/status", { headers: buildHeaders(opsKey, false) }),
 
+  listOperators: (opsKey?: string) =>
+    requestJson<{
+      items: { id: string; email: string; name: string; role: string; is_active: boolean; created_at: string }[];
+    }>("/api/ops/operators", { headers: buildHeaders(opsKey, false) }),
+
+  createOperator: (
+    payload: { email: string; name: string; role: "desk_agent" | "ops_lead"; password: string },
+    opsKey?: string
+  ) =>
+    requestJson<{ id: string; email: string; name: string; role: string; is_active: boolean; created_at: string }>(
+      "/api/ops/operators",
+      {
+        method: "POST",
+        headers: buildHeaders(opsKey),
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  updateOperator: (
+    operatorId: string,
+    payload: { is_active?: boolean; role?: "desk_agent" | "ops_lead"; password?: string },
+    opsKey?: string
+  ) =>
+    requestJson<{ id: string; email: string; name: string; role: string; is_active: boolean; created_at: string }>(
+      `/api/ops/operators/${operatorId}`,
+      {
+        method: "PATCH",
+        headers: buildHeaders(opsKey),
+        body: JSON.stringify(payload),
+      }
+    ),
+
   testWhatsApp: (toPhone: string, message?: string, opsKey?: string) =>
     requestJson<{ status: string }>("/api/ops/channels/whatsapp/test", {
       method: "POST",
