@@ -234,16 +234,22 @@ ReDeliver/
 
 ---
 
-## 🔐 Test Logins (Development Mode)
+## 🔐 Test Logins
 
-In development (`APP_ENV=development`), ReDeliver seeds two pilot operator accounts on first login (and exposes one-click fill buttons on `/login`):
+### Live Production (`https://redeliver-pi.vercel.app/login`)
+
+| Role | Email | Password | Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Ops Lead** (`ops_lead`) | `ops@redeliver.in` | `YourStrongPassword123!` | Full Rescue Desk, Sync NDRs, Brand Config, Team Management |
+
+### Local Development (`APP_ENV=development`)
+
+In development, ReDeliver seeds two pilot operator accounts on first login (and exposes one-click fill buttons on `/login`):
 
 | Role | Email | Password | Capabilities |
 | :--- | :--- | :--- | :--- |
 | **Ops Lead** (`ops_lead`) | `lead@redeliver.in` | `redeliver123` | Full Rescue Desk, Sync NDRs, Brand Config, Team Management |
 | **Desk Agent** (`desk_agent`) | `agent@redeliver.in` | `redeliver123` | Rescue Desk queue, Human Takeover, Text/Voice Replies, TMS Retry |
-
-*(In `APP_ENV=production`, dev seeding is disabled; use your bootstrapped `ops_lead` account such as `ops@redeliver.in` created via `python -m app.cli create-admin ...`.)*
 
 ---
 
