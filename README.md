@@ -241,6 +241,7 @@ ReDeliver/
 | Role | Email | Password | Capabilities |
 | :--- | :--- | :--- | :--- |
 | **Ops Lead** (`ops_lead`) | `ops@redeliver.in` | `YourStrongPassword123!` | Full Rescue Desk, Sync NDRs, Brand Config, Team Management |
+| **Desk Agent** (`desk_agent`) | `agent@redeliver.in` | `YourAgentPassword123!` | Rescue Desk queue, Human Takeover, Text/Voice Replies, TMS Retry |
 
 ### Local Development (`APP_ENV=development`)
 
