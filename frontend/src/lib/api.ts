@@ -118,11 +118,11 @@ export const authApi = {
     const res = await requestJson<{ authenticated: boolean; operator: OperatorSession | null }>("/api/auth/session");
     return res.authenticated ? res.operator : null;
   },
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, expectedRole?: "ops_lead" | "desk_agent") =>
     requestJson<OperatorSession>("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, expected_role: expectedRole ?? null }),
     }),
   logout: () =>
     requestJson<{ status: string }>("/api/auth/logout", {

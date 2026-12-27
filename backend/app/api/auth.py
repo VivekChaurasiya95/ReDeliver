@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 class LoginRequest(BaseModel):
     email: str = Field(..., min_length=3)
     password: str = Field(..., min_length=1)
+    expected_role: str | None = Field(default=None, pattern="^(ops_lead|desk_agent)$")
 
 
 def seed_default_operators(db: Session) -> None:
@@ -56,6 +57,11 @@ def login_operator(payload: LoginRequest, response: Response, db: Session = Depe
     user = db.execute(select(OperatorUser).where(OperatorUser.email == payload.email.strip().lower())).scalar_one_or_none()
     if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if payload.expected_role and user.role != payload.expected_role:
+        raise HTTPException(
+            status_code=403,
+            detail=f"This account is registered as {user.role.replace('_', ' ')}, not {payload.expected_role.replace('_', ' ')}.",
+        )
 
     principal = OperatorPrincipal(email=user.email, name=user.name, role=user.role)
     token = create_session_token(principal)

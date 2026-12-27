@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Headset, Lock, Mail, ShieldCheck } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Alert, Button, Field, Input } from "@/components/ui";
@@ -11,18 +11,29 @@ import { ApiError, authApi } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
+  const [selectedRole, setSelectedRole] = useState<"ops_lead" | "desk_agent">("ops_lead");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  function selectRole(role: "ops_lead" | "desk_agent") {
+    setSelectedRole(role);
+    setError(null);
+    const defaultEmails = new Set(["", "ops@redeliver.in", "lead@redeliver.in", "agent@redeliver.in"]);
+    if (defaultEmails.has(email.trim().toLowerCase())) {
+      const leadEmail = process.env.NODE_ENV === "production" ? "ops@redeliver.in" : "lead@redeliver.in";
+      setEmail(role === "ops_lead" ? leadEmail : "agent@redeliver.in");
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
     setBusy(true);
     try {
-      await authApi.login(email.trim(), password);
+      await authApi.login(email.trim(), password, selectedRole);
       router.push("/ops");
       router.refresh();
     } catch (err) {
@@ -33,6 +44,7 @@ export default function LoginPage() {
   }
 
   function useDemoAccount(account: "lead" | "agent") {
+    setSelectedRole(account === "lead" ? "ops_lead" : "desk_agent");
     setEmail(account === "lead" ? "lead@redeliver.in" : "agent@redeliver.in");
     setPassword("redeliver123");
     setError(null);
@@ -108,6 +120,42 @@ export default function LoginPage() {
             {error && <Alert tone="danger" title="Sign-in failed" className="mb-5">{error}</Alert>}
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <div className="mb-1.5 text-xs font-medium text-ink-secondary">Sign in as</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectRole("ops_lead")}
+                    className={`focus-ring flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition ${
+                      selectedRole === "ops_lead"
+                        ? "border-accent bg-accent/10 text-ink"
+                        : "border-line bg-card text-ink-secondary hover:bg-hover"
+                    }`}
+                  >
+                    <ShieldCheck className={`mt-0.5 h-4 w-4 shrink-0 ${selectedRole === "ops_lead" ? "text-accent-strong" : "text-ink-muted"}`} />
+                    <span>
+                      <span className="block text-xs font-semibold">Ops lead</span>
+                      <span className="mt-0.5 block text-[10px] text-ink-muted">Full desk &amp; controls</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectRole("desk_agent")}
+                    className={`focus-ring flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition ${
+                      selectedRole === "desk_agent"
+                        ? "border-accent bg-accent/10 text-ink"
+                        : "border-line bg-card text-ink-secondary hover:bg-hover"
+                    }`}
+                  >
+                    <Headset className={`mt-0.5 h-4 w-4 shrink-0 ${selectedRole === "desk_agent" ? "text-accent-strong" : "text-ink-muted"}`} />
+                    <span>
+                      <span className="block text-xs font-semibold">Desk agent</span>
+                      <span className="mt-0.5 block text-[10px] text-ink-muted">Case handling access</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               <Field label="Operator email" htmlFor="operator-email" required>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-ink-muted" />
@@ -119,7 +167,7 @@ export default function LoginPage() {
                     autoComplete="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
-                    placeholder="you@company.com"
+                    placeholder={selectedRole === "ops_lead" ? "ops@redeliver.in" : "agent@redeliver.in"}
                     className="pl-9"
                   />
                 </div>
