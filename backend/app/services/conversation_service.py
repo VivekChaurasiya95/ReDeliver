@@ -154,10 +154,13 @@ class ConversationService:
                 metadata_redacted={"reason_code": reason_code},
             )
 
+        brand_rules = self.brands.get_brand_rules(db, shipment)
+        effective_lang = self.brands.resolve_language(brand_rules, preferred_lang)
+
         conv = Conversation(
             shipment_id=shipment.id,
             state=ConversationState.CONTACTED.value,
-            language=preferred_lang,
+            language=effective_lang,
             tms_credential_ciphertext=encrypt_text(tms_api_key),
             pending_slots={},
             last_agent_message_at=now_utc(),
@@ -170,6 +173,8 @@ class ConversationService:
             language=conv.language,
             brand=shipment.brand_name,
             awb_masked=mask_awb(shipment.awb),
+            tone_style=brand_rules["tone_style"],
+            greeting_prefix=brand_rules.get("greeting_prefix"),
         )
         opening = validate_outbound_text(opening)
         db.add(
@@ -240,7 +245,8 @@ class ConversationService:
             return []
 
         tms_api_key = decrypt_text(conv.tms_credential_ciphertext) if conv.tms_credential_ciphertext else ""
-        conv.language = detected_lang
+        brand_rules = self.brands.get_brand_rules(db, shipment)
+        conv.language = self.brands.resolve_language(brand_rules, detected_lang)
         slots = dict(conv.pending_slots or {})
 
         # 1. Abuse -> polite close (check before STOP so "stop wasting my time" isn't misclassified)
@@ -380,6 +386,13 @@ class ConversationService:
 
         # 5. Direct intent parsing for prepaid / refusal / reattempt / address
         if is_prepaid_request(text):
+            if not self.brands.is_action_allowed(brand_rules, "prepaid"):
+                enabled_opts = ", ".join(a.replace("_", " ") for a in brand_rules["allowed_actions"])
+                return self._save_agent_reply(
+                    db,
+                    conv,
+                    f"Prepaid conversion is not enabled for this brand's orders. I can help you with: {enabled_opts}.",
+                )
             slots["pending_action"] = "prepaid"
             conv.pending_slots = slots
             conv.state = ConversationState.NEEDS_CONFIRMATION.value
@@ -390,6 +403,13 @@ class ConversationService:
             )
 
         if is_refusal(text):
+            if not self.brands.is_action_allowed(brand_rules, "rto"):
+                conv.state = transition_state(conv.state, ConversationState.NEEDS_HUMAN.value)
+                return self._save_agent_reply(
+                    db,
+                    conv,
+                    "I'm routing your cancellation request to our support team so an agent can assist you.",
+                )
             slots["pending_action"] = "rto"
             conv.pending_slots = slots
             conv.state = ConversationState.NEEDS_CONFIRMATION.value
@@ -466,6 +486,8 @@ class ConversationService:
             language=conv.language,
             state=conv.state,
             pending_slots={"has_date": "date" in slots, "has_slot": "slot" in slots},
+            tone_style=brand_rules["tone_style"],
+            allowed_actions=brand_rules["allowed_actions"],
         )
         if llm_res and llm_res.response_text:
             return self._save_agent_reply(db, conv, llm_res.response_text)

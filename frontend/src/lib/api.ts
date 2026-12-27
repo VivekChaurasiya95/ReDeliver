@@ -174,6 +174,23 @@ export const opsApi = {
       headers: buildHeaders(opsKey, false),
     }),
 
+  upsertBrand: (
+    payload: {
+      name: string;
+      tone_config?: { style?: string; greeting_prefix?: string };
+      allowed_languages?: string[];
+      policy_config?: { max_reminders?: number; allow_prepaid?: boolean; allowed_actions?: string[] };
+      tms_api_key?: string;
+      webhook_secret?: string;
+    },
+    opsKey?: string
+  ) =>
+    requestJson<BrandItem>("/api/ops/brands", {
+      method: "POST",
+      headers: buildHeaders(opsKey),
+      body: JSON.stringify(payload),
+    }),
+
   getConversation: (conversationId: string, opsKey?: string) =>
     requestJson<ConversationDetail>(`/api/ops/conversations/${conversationId}`, {
       headers: buildHeaders(opsKey, false),

@@ -56,11 +56,24 @@ OPENING_TEMPLATES: dict[str, dict[str, str]] = {
 }
 
 
-def build_opening_message(reason_code: str, language: str, brand: str | None, awb_masked: str) -> str:
+def build_opening_message(
+    reason_code: str,
+    language: str,
+    brand: str | None,
+    awb_masked: str,
+    *,
+    tone_style: str = "concise_respectful",
+    greeting_prefix: str | None = None,
+) -> str:
     lang = language if language in {"en", "hinglish", "hi", "ta"} else "en"
     reason_map = OPENING_TEMPLATES.get(reason_code, OPENING_TEMPLATES[NDRReason.CUSTOMER_NOT_REACHABLE.value])
     template = reason_map.get(lang, reason_map["en"])
-    return template.format(brand=brand or "Dellivery", awb_masked=awb_masked)
+    text = template.format(brand=brand or "Dellivery", awb_masked=awb_masked)
+    if greeting_prefix and greeting_prefix.strip():
+        text = f"{greeting_prefix.strip()} {text}"
+    elif tone_style == "formal_enterprise" and lang == "en":
+        text = text.replace("Hi!", "Hello,")
+    return text
 
 
 async def generate_agent_reply(
@@ -70,6 +83,8 @@ async def generate_agent_reply(
     language: str,
     state: str,
     pending_slots: dict[str, Any],
+    tone_style: str = "concise_respectful",
+    allowed_actions: list[str] | None = None,
 ) -> AgentStructuredOutput | None:
     """
     Call external LLM with PII-redacted context only when LLM_API_KEY is configured.
@@ -79,8 +94,11 @@ async def generate_agent_reply(
     if not settings.llm_api_key or settings.llm_provider != "gemini":
         return None
 
+    actions_str = ", ".join(allowed_actions or ["reattempt", "address_update", "prepaid", "rto"])
     system_prompt = (
-        "You are Dellivery's NDR rescue assistant. ALWAYS reply in the exact same language as the customer "
+        f"You are Dellivery's NDR rescue assistant. Tone style: {tone_style}. "
+        f"Allowed actions for this brand: {actions_str}. "
+        "ALWAYS reply in the exact same language as the customer "
         "(supported codes: en, hinglish, hi, ta, te, mr, ml, kn, bn, gu). "
         "Ask one question at a time. Never promise refunds, discounts, free delivery, or exact arrival times. "
         "Never invent serviceability or payment status. "
@@ -93,6 +111,8 @@ async def generate_agent_reply(
         "reason_code": reason_code,
         "language": language,
         "state": state,
+        "tone_style": tone_style,
+        "allowed_actions": allowed_actions or ["reattempt", "address_update", "prepaid", "rto"],
         "pending_slots": pending_slots,
         "customer_message_redacted": masked_customer_message,
     })

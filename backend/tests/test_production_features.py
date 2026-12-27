@@ -182,3 +182,60 @@ async def test_whatsapp_template_outreach_used_when_configured(db_session: Sessi
     await IngestionService().initiate_outreach_if_needed(db_session, shipment)
     assert len(sent_templates) == 1
     assert sent_templates[0] == ("+919876511111", "redeliver_ndr_outreach", "hi")
+
+
+def test_brand_config_enforces_allowed_actions_and_languages(client: TestClient, db_session: Session, monkeypatch):
+    import httpx
+    from app.integrations.tms.client import TMSClient
+    from app.services.conversation_service import ConversationService
+
+    client.post(
+        "/api/ops/brands",
+        json={
+            "name": "StrictBrand",
+            "tone_config": {"style": "formal_enterprise", "greeting_prefix": "[StrictBrand]"},
+            "allowed_languages": ["en"],
+            "policy_config": {"allowed_actions": ["reattempt", "address_update"], "allow_prepaid": False},
+        },
+    )
+
+    def tms_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/ndr":
+            return httpx.Response(200, json={
+                "data": [{
+                    "ndr_id": "NDR_STRICT_1",
+                    "awb": "DLVSTRICT1",
+                    "brand": "StrictBrand",
+                    "reason_code": "COD_NOT_READY",
+                    "status": "NDR",
+                    "payment_mode": "COD",
+                    "cod_amount": 600,
+                    "customer": {"name": "Test", "phone": "+919800000001", "preferred_language": "ta"},
+                }],
+                "next_page": None,
+            })
+        if request.url.path.startswith("/v1/shipments/"):
+            return httpx.Response(200, json={
+                "awb": "DLVSTRICT1",
+                "brand": "StrictBrand",
+                "status": "NDR",
+                "payment_mode": "COD",
+                "cod_amount": 600,
+            })
+        return httpx.Response(200, json={"status": "ok"})
+
+    mock_tms = TMSClient(base_url="https://sandbox.example", transport=httpx.MockTransport(tms_handler))
+    monkeypatch.setattr("app.api.eval.ConversationService", lambda: ConversationService(tms_client=mock_tms))
+    monkeypatch.setattr("app.api.customer_chat.ConversationService", lambda: ConversationService(tms_client=mock_tms))
+
+    r1 = client.post("/api/eval/conversations", json={"awb": "DLVSTRICT1", "tms_api_key": "k1"})
+    assert r1.status_code == 200
+    opening_text = r1.json()["messages"][0]["text"]
+    assert opening_text.startswith("[StrictBrand]")
+
+    conv_id = r1.json()["conversation_id"]
+    # Customer language 'ta' was constrained to 'en' by brand config; prepaid request is blocked
+    r2 = client.post(f"/api/eval/conversations/{conv_id}/messages", json={"text": "Switch to prepaid"})
+    assert r2.status_code == 200
+    assert "not enabled" in r2.json()["messages"][0]["text"].lower()
+

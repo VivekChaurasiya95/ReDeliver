@@ -91,7 +91,9 @@ class IngestionService:
         if existing_conv is not None:
             return existing_conv
 
-        lang = shipment.preferred_language if shipment.preferred_language in {"en", "hinglish", "hi", "ta"} else "en"
+        brand_rules = self.brands.get_brand_rules(db, shipment)
+        requested_lang = shipment.preferred_language if shipment.preferred_language in {"en", "hinglish", "hi", "ta"} else "en"
+        lang = self.brands.resolve_language(brand_rules, requested_lang)
         conv = Conversation(
             shipment_id=shipment.id,
             state=ConversationState.CONTACTED.value,
@@ -109,6 +111,8 @@ class IngestionService:
                 language=lang,
                 brand=shipment.brand_name,
                 awb_masked=mask_awb(shipment.awb),
+                tone_style=brand_rules["tone_style"],
+                greeting_prefix=brand_rules.get("greeting_prefix"),
             )
         )
         db.add(

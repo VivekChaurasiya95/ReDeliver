@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BarChart3,
+  Building2,
   ChevronRight,
   FlaskConical,
   HelpCircle,
@@ -22,6 +23,8 @@ import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Button, Dialog, Field, IconButton, Input } from "@/components/ui";
 import { initials } from "@/lib/format";
 import { opsApi } from "@/lib/api";
+import { VOICE_LANGUAGES } from "@/lib/workflow";
+import type { BrandItem } from "@/types/ops";
 import { useOpsSession } from "./OpsSessionContext";
 
 const NAV_ITEMS = [
@@ -80,6 +83,17 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
   const [newOpPassword, setNewOpPassword] = useState("");
   const [teamError, setTeamError] = useState<string | null>(null);
   const [teamBusy, setTeamBusy] = useState(false);
+  const [brandsOpen, setBrandsOpen] = useState(false);
+  const [brandsList, setBrandsList] = useState<BrandItem[]>([]);
+  const [brandName, setBrandName] = useState("");
+  const [brandTone, setBrandTone] = useState("concise_respectful");
+  const [brandGreeting, setBrandGreeting] = useState("");
+  const [brandLangs, setBrandLangs] = useState<string[]>(["en", "hinglish", "hi", "ta"]);
+  const [brandActions, setBrandActions] = useState<string[]>(["reattempt", "address_update", "prepaid", "rto"]);
+  const [brandTmsKey, setBrandTmsKey] = useState("");
+  const [brandWebhookSecret, setBrandWebhookSecret] = useState("");
+  const [brandStatus, setBrandStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [brandBusy, setBrandBusy] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => setMounted(true), []);
@@ -99,6 +113,15 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
       .then((res) => setOperators(res.items || []))
       .catch((err) => setTeamError(err instanceof Error ? err.message : "Could not load operators."));
   }, [teamOpen, opsKey]);
+
+  useEffect(() => {
+    if (!brandsOpen) return;
+    setBrandStatus(null);
+    opsApi
+      .listBrands(opsKey)
+      .then((res) => setBrandsList(res.items || []))
+      .catch(() => setBrandsList([]));
+  }, [brandsOpen, opsKey]);
 
   const sidebar = (
     <div className="flex h-full flex-col border-r border-line bg-sidebar text-ink">
@@ -269,7 +292,7 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
                 <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
                   {pageTitle(pathname)}
                 </h1>
-                <span className="hidden rounded border-line bg-subtle px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex">
+                <span className="hidden rounded border border-line bg-subtle px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex">
                   Operations
                 </span>
                 <button
@@ -301,9 +324,14 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             <ThemeToggle />
             {(!operator || operator.role === "ops_lead") && (
-              <Button variant="ghost" size="sm" icon={<Users className="h-4 w-4" />} onClick={() => setTeamOpen(true)}>
-                <span className="hidden sm:inline">Team</span>
-              </Button>
+              <>
+                <Button variant="ghost" size="sm" icon={<Building2 className="h-4 w-4" />} onClick={() => setBrandsOpen(true)}>
+                  <span className="hidden sm:inline">Brands</span>
+                </Button>
+                <Button variant="ghost" size="sm" icon={<Users className="h-4 w-4" />} onClick={() => setTeamOpen(true)}>
+                  <span className="hidden sm:inline">Team</span>
+                </Button>
+              </>
             )}
             <Button variant="ghost" size="sm" icon={<HelpCircle className="h-4 w-4" />} onClick={() => setGuideOpen(true)}>
               <span className="hidden sm:inline">Guide</span>
@@ -453,6 +481,230 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
               </p>
             )}
           </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={brandsOpen}
+        onClose={() => setBrandsOpen(false)}
+        title="Brand configuration"
+        description="Configure tone, allowed languages, allowed actions, and per-brand TMS credentials."
+        size="lg"
+        footer={<Button variant="secondary" onClick={() => setBrandsOpen(false)}>Close</Button>}
+      >
+        <div className="space-y-4">
+          {brandsList.length > 0 && (
+            <div>
+              <div className="mb-1.5 text-[11px] font-semibold text-ink-muted">Existing brands</div>
+              <div className="flex flex-wrap gap-1.5">
+                {brandsList.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => {
+                      setBrandName(b.name);
+                      setBrandTone(b.tone_config?.style || "concise_respectful");
+                      setBrandGreeting(b.tone_config?.greeting_prefix || "");
+                      setBrandLangs(b.allowed_languages || ["en", "hinglish", "hi", "ta"]);
+                      setBrandActions(b.policy_config?.allowed_actions || ["reattempt", "address_update", "prepaid", "rto"]);
+                      setBrandTmsKey("");
+                      setBrandWebhookSecret("");
+                      setBrandStatus(null);
+                    }}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium transition ${
+                      brandName === b.name
+                        ? "border-accent bg-accent-soft text-accent-strong"
+                        : "border-line bg-subtle text-ink-secondary hover:border-line-strong"
+                    }`}
+                  >
+                    {b.name}
+                    {b.has_tms_api_key ? " · TMS" : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {brandStatus && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs ${
+                brandStatus.ok
+                  ? "border-success-border bg-success-bg text-success-text"
+                  : "border-danger-border bg-danger-bg text-danger-text"
+              }`}
+            >
+              {brandStatus.text}
+            </div>
+          )}
+
+          <form
+            className="space-y-3 rounded-lg border border-line bg-subtle p-3.5"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!brandName.trim()) return;
+              setBrandBusy(true);
+              setBrandStatus(null);
+              try {
+                const saved = await opsApi.upsertBrand(
+                  {
+                    name: brandName.trim(),
+                    tone_config: {
+                      style: brandTone,
+                      ...(brandGreeting.trim() ? { greeting_prefix: brandGreeting.trim() } : {}),
+                    },
+                    allowed_languages: brandLangs.length ? brandLangs : ["en"],
+                    policy_config: {
+                      max_reminders: 1,
+                      allow_prepaid: brandActions.includes("prepaid"),
+                      allowed_actions: brandActions,
+                    },
+                    ...(brandTmsKey.trim() ? { tms_api_key: brandTmsKey.trim() } : {}),
+                    ...(brandWebhookSecret.trim() ? { webhook_secret: brandWebhookSecret.trim() } : {}),
+                  },
+                  opsKey
+                );
+                setBrandsList((prev) => {
+                  const idx = prev.findIndex((x) => x.id === saved.id || x.name === saved.name);
+                  if (idx >= 0) {
+                    const copy = [...prev];
+                    copy[idx] = saved;
+                    return copy;
+                  }
+                  return [...prev, saved];
+                });
+                setBrandTmsKey("");
+                setBrandWebhookSecret("");
+                setBrandStatus({ ok: true, text: `Saved configuration for ${saved.name}.` });
+              } catch (err) {
+                setBrandStatus({ ok: false, text: err instanceof Error ? err.message : "Failed to save brand." });
+              } finally {
+                setBrandBusy(false);
+              }
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Brand name" htmlFor="brand-name-input" required>
+                <Input
+                  id="brand-name-input"
+                  value={brandName}
+                  onChange={(e) => setBrandName(e.target.value)}
+                  placeholder="e.g. MamaEarth"
+                  required
+                  className="h-9 text-xs"
+                />
+              </Field>
+              <Field label="Tone style" htmlFor="brand-tone-select">
+                <select
+                  id="brand-tone-select"
+                  value={brandTone}
+                  onChange={(e) => setBrandTone(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-line bg-card px-2.5 text-xs text-ink"
+                >
+                  <option value="concise_respectful">Concise &amp; respectful</option>
+                  <option value="warm_friendly">Warm &amp; friendly</option>
+                  <option value="formal_enterprise">Formal enterprise</option>
+                </select>
+              </Field>
+            </div>
+
+            <Field label="Greeting prefix" htmlFor="brand-greeting-input" hint="Optional">
+              <Input
+                id="brand-greeting-input"
+                value={brandGreeting}
+                onChange={(e) => setBrandGreeting(e.target.value)}
+                placeholder="e.g. Welcome to MamaEarth Support!"
+                className="h-9 text-xs"
+              />
+            </Field>
+
+            <div>
+              <div className="mb-1.5 text-[11px] font-semibold text-ink-secondary">Allowed actions</div>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ["reattempt", "Reattempt"],
+                  ["address_update", "Address update"],
+                  ["prepaid", "COD → Prepaid"],
+                  ["rto", "Confirm RTO"],
+                ].map(([code, label]) => {
+                  const active = brandActions.includes(code);
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() =>
+                        setBrandActions((prev) =>
+                          prev.includes(code) ? prev.filter((x) => x !== code) : [...prev, code]
+                        )
+                      }
+                      className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? "border-accent bg-accent-soft text-accent-strong"
+                          : "border-line bg-card text-ink-muted"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 text-[11px] font-semibold text-ink-secondary">Allowed languages</div>
+              <div className="flex flex-wrap gap-1.5">
+                {VOICE_LANGUAGES.map((lang) => {
+                  const active = brandLangs.includes(lang.code);
+                  return (
+                    <button
+                      key={lang.code}
+                      type="button"
+                      onClick={() =>
+                        setBrandLangs((prev) =>
+                          prev.includes(lang.code) ? prev.filter((x) => x !== lang.code) : [...prev, lang.code]
+                        )
+                      }
+                      className={`rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? "border-accent bg-accent-soft text-accent-strong"
+                          : "border-line bg-card text-ink-muted"
+                      }`}
+                    >
+                      {lang.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Brand TMS API key" htmlFor="brand-tms-key" hint="Encrypted at rest">
+                <Input
+                  id="brand-tms-key"
+                  type="password"
+                  value={brandTmsKey}
+                  onChange={(e) => setBrandTmsKey(e.target.value)}
+                  placeholder="Leave blank to keep existing"
+                  className="h-9 text-xs"
+                />
+              </Field>
+              <Field label="Brand webhook secret" htmlFor="brand-wh-secret" hint="Optional">
+                <Input
+                  id="brand-wh-secret"
+                  type="password"
+                  value={brandWebhookSecret}
+                  onChange={(e) => setBrandWebhookSecret(e.target.value)}
+                  placeholder="Leave blank to keep existing"
+                  className="h-9 text-xs"
+                />
+              </Field>
+            </div>
+
+            <div className="flex justify-end">
+              <Button type="submit" size="sm" variant="primary" loading={brandBusy}>
+                Save brand configuration
+              </Button>
+            </div>
+          </form>
         </div>
       </Dialog>
 

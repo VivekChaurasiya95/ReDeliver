@@ -4,7 +4,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import decrypt_text, encrypt_text
-from app.db.models import Brand
+from app.db.models import Brand, Shipment
+
+DEFAULT_ALLOWED_ACTIONS = ["reattempt", "address_update", "prepaid", "rto"]
 
 
 class BrandService:
@@ -19,11 +21,45 @@ class BrandService:
             name=clean_name,
             tone_config={"style": "concise_respectful"},
             allowed_languages=["en", "hinglish", "hi", "ta"],
-            policy_config={"max_reminders": 1, "allow_prepaid": True},
+            policy_config={"max_reminders": 1, "allow_prepaid": True, "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS)},
         )
         db.add(brand)
         db.flush()
         return brand
+
+    def get_brand_rules(self, db: Session, shipment: Shipment | None) -> dict[str, Any]:
+        brand: Brand | None = None
+        if shipment is not None:
+            if shipment.brand_id is not None:
+                brand = db.get(Brand, shipment.brand_id)
+            if brand is None and shipment.brand_name:
+                brand = db.execute(select(Brand).where(Brand.name == shipment.brand_name.strip())).scalar_one_or_none()
+
+        policy = (brand.policy_config if brand else None) or {}
+        tone = (brand.tone_config if brand else None) or {}
+        allowed_langs = (brand.allowed_languages if brand else None) or ["en", "hinglish", "hi", "ta"]
+
+        allowed_actions = list(policy.get("allowed_actions") or DEFAULT_ALLOWED_ACTIONS)
+        if policy.get("allow_prepaid") is False and "prepaid" in allowed_actions:
+            allowed_actions = [a for a in allowed_actions if a != "prepaid"]
+
+        return {
+            "tone_style": tone.get("style", "concise_respectful"),
+            "greeting_prefix": tone.get("greeting_prefix"),
+            "allowed_languages": allowed_langs,
+            "allowed_actions": allowed_actions,
+        }
+
+    @staticmethod
+    def is_action_allowed(rules: dict[str, Any], action: str) -> bool:
+        return action in rules.get("allowed_actions", DEFAULT_ALLOWED_ACTIONS)
+
+    @staticmethod
+    def resolve_language(rules: dict[str, Any], requested: str) -> str:
+        allowed = rules.get("allowed_languages") or ["en"]
+        if requested in allowed:
+            return requested
+        return allowed[0] if allowed else "en"
 
     def list_brands(self, db: Session) -> list[Brand]:
         return list(db.execute(select(Brand).order_by(Brand.name.asc())).scalars().all())

@@ -119,7 +119,9 @@ export interface PollerStatus {
 export interface BrandItem {
   id: string;
   name: string;
-  tone_config?: Record<string, unknown>;
+  tone_config?: { style?: string; greeting_prefix?: string };
   allowed_languages?: string[];
-  policy_config?: Record<string, unknown>;
+  policy_config?: { max_reminders?: number; allow_prepaid?: boolean; allowed_actions?: string[] };
+  has_tms_api_key?: boolean;
+  has_webhook_secret?: boolean;
 }
