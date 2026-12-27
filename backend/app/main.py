@@ -17,9 +17,12 @@ from app.core.logging import configure_logging
 settings = get_settings()
 configure_logging(settings.log_level)
 
+if settings.app_env == "production" and settings.app_encryption_key == "dev-insecure-change-me-in-production":
+    raise RuntimeError("APP_ENCRYPTION_KEY must be set to a strong secret in production.")
+
 if settings.sentry_dsn:
     try:
-        import sentry_sdk
+        import sentry_sdk  # type: ignore[import-not-found]
 
         def _scrub_sentry_event(event, hint):  # type: ignore[no-untyped-def]
             req = event.get("request")
@@ -32,7 +35,6 @@ if settings.sentry_dsn:
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
             environment=settings.app_env,
-            send_default_pii=False,
             before_send=_scrub_sentry_event,
         )
     except ImportError:
@@ -40,9 +42,10 @@ if settings.sentry_dsn:
 
 app = FastAPI(title="ReDeliver — Dellivery NDR Rescue", version="0.1.0")
 
+allowed_origins = [origin.strip() for origin in settings.frontend_origin.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[settings.frontend_origin],
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
