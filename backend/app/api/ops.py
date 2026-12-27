@@ -1,8 +1,10 @@
+import asyncio
 from datetime import datetime
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -14,12 +16,15 @@ from app.core.security import decrypt_text, encrypt_text, mask_awb
 from app.db.models import Action, Conversation, Message, OperatorUser, PollerCursor, Shipment, TimelineEvent
 from app.db.session import get_db
 from app.domain.enums import ConversationState, MessageSender
+from app.integrations.tms.client import TMSClient, TMSError
 from app.integrations.whatsapp.client import WhatsAppClient
 from app.services.action_service import add_timeline_event
 from app.services.brand_service import BrandService
 from app.services.ingestion_service import IngestionService
 from app.services.metrics_service import MetricsService
 from app.services.privacy_service import mask_for_display
+from app.services.realtime import realtime_hub
+from app.services.voice_call_service import VoiceCallService
 from app.workers.outbox import retry_single_action
 
 router = APIRouter(prefix="/api/ops", tags=["ops"], dependencies=[Depends(require_ops_access)])
@@ -82,6 +87,9 @@ def list_ops_shipments(
         stmt = stmt.where(Shipment.awb.ilike(f"%{awb}%"))
 
     # Language lives on the latest conversation, so apply it before limiting the result set.
+    settings = get_settings()
+    high_value_paise = settings.high_value_cod_threshold_inr * 100
+    now = now_utc()
     shipments = db.execute(stmt).scalars().all()
     items = []
     for s in shipments:
@@ -93,6 +101,11 @@ def list_ops_shipments(
         ).scalar_one_or_none()
         if language and (not latest_conv or latest_conv.language != language):
             continue
+        ref_time = (latest_conv.created_at if latest_conv else s.created_at) or now
+        sla_age_minutes = max(
+            0,
+            int((now.replace(tzinfo=None) - ref_time.replace(tzinfo=None)).total_seconds() // 60),
+        )
         items.append({
             "shipment_id": str(s.id),
             "awb": s.awb,
@@ -102,6 +115,8 @@ def list_ops_shipments(
             "status": s.status,
             "payment_mode": s.payment_mode,
             "cod_inr": round(s.cod_amount_paise / 100, 2),
+            "high_value": bool(s.payment_mode == "COD" and s.cod_amount_paise >= high_value_paise),
+            "sla_age_minutes": sla_age_minutes,
             "attempted_at": s.attempted_at.isoformat() if s.attempted_at else None,
             "conversation_id": str(latest_conv.id) if latest_conv else None,
             "conversation_state": latest_conv.state if latest_conv else "UNCONTACTED",
@@ -114,6 +129,32 @@ def list_ops_shipments(
         if len(items) >= limit:
             break
     return {"items": items, "count": len(items)}
+
+
+@router.get("/events")
+async def stream_ops_events(request: Request) -> StreamingResponse:
+    """Server-Sent Events (SSE) stream pushing real-time conversation & shipment updates."""
+
+    async def event_generator():
+        queue = realtime_hub.subscribe()
+        try:
+            yield "event: connected\ndata: {\"status\":\"connected\"}\n\n"
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    data = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    yield f"event: update\ndata: {data}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            realtime_hub.unsubscribe(queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+    )
 
 
 @router.get("/conversations/{conversation_id}")
@@ -545,3 +586,40 @@ async def retry_ops_action(action_id: str, db: Session = Depends(get_db)) -> dic
         "attempt_count": updated.attempt_count,
         "last_error_code": updated.last_error_code,
     }
+
+
+@router.post("/conversations/{conversation_id}/voice-call")
+async def trigger_outbound_voice_call(
+    conversation_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        conv_uuid = uuid.UUID(conversation_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid conversation ID") from exc
+    conv = db.execute(select(Conversation).where(Conversation.id == conv_uuid)).scalar_one_or_none()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conv.opted_out_at is not None:
+        raise HTTPException(status_code=409, detail="Customer has opted out (STOP)")
+    shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one()
+    return await VoiceCallService().place_outbound_call(db, conv, shipment)
+
+
+@router.get("/pincodes/{pincode}")
+async def check_ops_pincode(
+    pincode: str,
+    tms_api_key: str | None = None,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    clean = pincode.strip()
+    if len(clean) != 6 or not clean.isdigit():
+        raise HTTPException(status_code=400, detail="Pincode must be a 6-digit number")
+    api_key = tms_api_key or get_settings().tms_dev_api_key
+    if not api_key:
+        raise HTTPException(status_code=400, detail="TMS API key is required to check pincode serviceability")
+    try:
+        res = await TMSClient().check_pincode(api_key, clean, db=db)
+        return res.model_dump()
+    except TMSError as exc:
+        raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc

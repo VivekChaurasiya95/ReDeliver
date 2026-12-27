@@ -12,6 +12,7 @@ from app.domain.enums import ConversationState, MessageSender, Outcome
 from app.integrations.whatsapp.client import WhatsAppClient
 from app.services.action_service import add_timeline_event
 from app.services.privacy_service import mask_for_display
+from app.services.voice_call_service import VoiceCallService
 
 logger = logging.getLogger(__name__)
 
@@ -82,10 +83,15 @@ def process_reminders_and_no_reply(db: Session) -> dict[str, int]:
 
 
 async def process_reminders_and_dispatch_whatsapp(db: Session) -> dict[str, int]:
-    """Run reminder/no_reply state transitions and dispatch new reminders to WhatsApp if configured."""
+    """Run reminder/no_reply state transitions and dispatch reminders / no_reply voice calls."""
     before_ids = set(
         db.execute(
             select(Conversation.id).where(Conversation.reminder_count == 0)
+        ).scalars().all()
+    )
+    before_no_reply_ids = set(
+        db.execute(
+            select(Conversation.id).where(Conversation.state != ConversationState.NO_REPLY.value)
         ).scalars().all()
     )
     result = process_reminders_and_no_reply(db)
@@ -124,4 +130,19 @@ async def process_reminders_and_dispatch_whatsapp(db: Session) -> dict[str, int]
                     actor_type="system",
                 )
         db.commit()
+
+    if result["marked_no_reply"] > 0 and get_settings().enable_no_reply_voice_call:
+        newly_no_reply = db.execute(
+            select(Conversation).where(
+                Conversation.id.in_(before_no_reply_ids),
+                Conversation.state == ConversationState.NO_REPLY.value,
+                Conversation.opted_out_at.is_(None),
+            )
+        ).scalars().all()
+        voice_caller = VoiceCallService()
+        for conv in newly_no_reply:
+            shipment = db.execute(select(Shipment).where(Shipment.id == conv.shipment_id)).scalar_one_or_none()
+            if shipment is not None:
+                await voice_caller.place_outbound_call(db, conv, shipment)
+
     return result

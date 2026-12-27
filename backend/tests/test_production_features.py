@@ -239,3 +239,160 @@ def test_brand_config_enforces_allowed_actions_and_languages(client: TestClient,
     assert r2.status_code == 200
     assert "not enabled" in r2.json()["messages"][0]["text"].lower()
 
+
+def test_whatsapp_interactive_buttons_payment_webhook_and_high_value_flag(
+    client: TestClient, db_session: Session, monkeypatch
+):
+    import json
+    from app.core.security import hmac_fingerprint
+    from app.services.realtime import realtime_hub
+
+    q = realtime_hub.subscribe()
+    try:
+        # 1. High-value COD shipment (>= ₹2500) ingested via webhook
+        res_wh = client.post(
+            "/api/webhooks/tms",
+            json={
+                "event": "ndr.created",
+                "data": {
+                    "ndr_id": "NDR_HV_1",
+                    "awb": "DLVHV1",
+                    "brand": "boAt",
+                    "reason_code": "COD_NOT_READY",
+                    "status": "NDR",
+                    "payment_mode": "COD",
+                    "cod_amount": 3200,
+                    "customer": {"name": "Aarav", "phone": "+919876599999", "preferred_language": "en"},
+                },
+            },
+        )
+        assert res_wh.status_code == 200
+
+        # Check ops queue flags high_value=True
+        ops_list = client.get("/api/ops/shipments?awb=DLVHV1").json()["items"]
+        assert len(ops_list) == 1
+        assert ops_list[0]["high_value"] is True
+        conv_id = ops_list[0]["conversation_id"]
+
+        # 2. Simulate WhatsApp interactive button reply ("Yes, confirm" after prepaid prompt)
+        sent_buttons: list[list[tuple[str, str]]] = []
+
+        class FakeInteractiveWA:
+            def verify_signature(self, raw_body: bytes, sig: str | None) -> bool:
+                return True
+
+            def is_configured(self) -> bool:
+                return True
+
+            async def send_text_message(self, to_phone: str, text: str) -> dict:
+                return {"messages": [{"id": "wamid.txt"}]}
+
+            async def send_interactive_buttons(self, to_phone: str, body_text: str, buttons: list[tuple[str, str]]) -> dict:
+                sent_buttons.append(buttons)
+                return {"messages": [{"id": "wamid.btn"}]}
+
+        monkeypatch.setattr("app.api.whatsapp.WhatsAppClient", lambda: FakeInteractiveWA())
+
+        wa_payload = {
+            "entry": [{
+                "changes": [{
+                    "value": {
+                        "messages": [{
+                            "from": "919876599999",
+                            "type": "interactive",
+                            "interactive": {
+                                "type": "button_reply",
+                                "button_reply": {"id": "btn_prepaid", "title": "Switch to prepaid"},
+                            },
+                        }]
+                    }
+                }]
+            }]
+        }
+        r_wa = client.post("/api/webhooks/whatsapp", content=json.dumps(wa_payload).encode("utf-8"))
+        assert r_wa.status_code == 200
+        assert r_wa.json()["processed"] == 1
+        assert len(sent_buttons) == 1
+        assert sent_buttons[0][0][1] == "Yes, confirm"
+
+        # 3. Payment confirmation webhook resolves conversation
+        r_pay = client.post(
+            "/api/webhooks/payment",
+            json={"reference_id": conv_id, "status": "paid"},
+        )
+        assert r_pay.status_code == 200
+        assert r_pay.json()["status"] == "confirmed"
+
+        # Verify SSE hub received events
+        assert not q.empty()
+    finally:
+        realtime_hub.unsubscribe(q)
+
+
+def test_outbound_voice_call_twiml_pincode_and_native_hindi_tamil_replies(
+    client: TestClient, db_session: Session, monkeypatch
+):
+    import httpx
+    from app.integrations.tms.client import TMSClient
+    from app.services.voice_service import VoiceService
+
+    monkeypatch.setattr(VoiceService, "synthesize_speech", lambda self, text, language="en": (b"MP3DATA", "audio/mpeg"))
+
+    # 1. Seed shipment with Hindi customer
+    ship = Shipment(
+        awb="DLVCALL1",
+        brand_name="AcneCo",
+        reason_code="CUSTOMER_NOT_REACHABLE",
+        status="NDR",
+        payment_mode="COD",
+        cod_amount_paise=89900,
+        preferred_language="hi",
+        phone_encrypted=encrypt_text("+919876544444"),
+    )
+    db_session.add(ship)
+    db_session.flush()
+    conv = Conversation(
+        shipment_id=ship.id,
+        state=ConversationState.NO_REPLY.value,
+        language="hi",
+        pending_slots={},
+    )
+    db_session.add(conv)
+    db_session.commit()
+
+    # 2. Trigger outbound voice call from Ops API
+    call_res = client.post(f"/api/ops/conversations/{conv.id}/voice-call")
+    assert call_res.status_code == 200
+    call_body = call_res.json()
+    assert call_body["status"] == "initiated"
+    assert call_body["language"] == "hi"
+    assert call_body["locale"] == "hi-IN"
+    assert call_body["audio_base64"] is not None
+
+    # 3. Verify Twilio TwiML XML endpoint returns hi-IN speech prompt
+    twiml_res = client.post(f"/api/webhooks/voice/twiml/{conv.id}")
+    assert twiml_res.status_code == 200
+    assert 'language="hi-IN"' in twiml_res.text
+
+    # 4. Verify Tamil script deterministic reply (even without LLM_API_KEY)
+    conv.language = "ta"
+    conv.state = ConversationState.CONTACTED.value
+    db_session.commit()
+    ta_res = client.post(f"/api/conversations/{conv.id}/messages", json={"text": "வேண்டாம் cancel"})
+    assert ta_res.status_code == 200
+    assert any("\u0b80" <= ch <= "\u0bff" for ch in ta_res.json()["messages"][0]["text"])
+
+    # 5. Verify Ops pincode serviceability endpoint
+    mock_tms = TMSClient(
+        base_url="https://sandbox.example",
+        transport=httpx.MockTransport(
+            lambda req: httpx.Response(200, json={"pincode": "560001", "valid": True, "serviceable": True, "city": "Bengaluru"})
+        ),
+    )
+    monkeypatch.setattr("app.api.ops.TMSClient", lambda: mock_tms)
+    pin_res = client.get("/api/ops/pincodes/560001?tms_api_key=k_pin")
+    assert pin_res.status_code == 200
+    assert pin_res.json()["serviceable"] is True
+
+
+

@@ -7,6 +7,7 @@ from app.core.security import decrypt_text, encrypt_text
 from app.db.models import Brand, Shipment
 
 DEFAULT_ALLOWED_ACTIONS = ["reattempt", "address_update", "prepaid", "rto"]
+DEFAULT_ALLOWED_LANGUAGES = ["en", "hinglish", "hi", "ta", "te", "mr", "ml", "kn", "bn", "gu"]
 
 
 class BrandService:
@@ -20,7 +21,7 @@ class BrandService:
         brand = Brand(
             name=clean_name,
             tone_config={"style": "concise_respectful"},
-            allowed_languages=["en", "hinglish", "hi", "ta"],
+            allowed_languages=list(DEFAULT_ALLOWED_LANGUAGES),
             policy_config={"max_reminders": 1, "allow_prepaid": True, "allowed_actions": list(DEFAULT_ALLOWED_ACTIONS)},
         )
         db.add(brand)
@@ -37,7 +38,7 @@ class BrandService:
 
         policy = (brand.policy_config if brand else None) or {}
         tone = (brand.tone_config if brand else None) or {}
-        allowed_langs = (brand.allowed_languages if brand else None) or ["en", "hinglish", "hi", "ta"]
+        allowed_langs = (brand.allowed_languages if brand else None) or list(DEFAULT_ALLOWED_LANGUAGES)
 
         allowed_actions = list(policy.get("allowed_actions") or DEFAULT_ALLOWED_ACTIONS)
         if policy.get("allow_prepaid") is False and "prepaid" in allowed_actions:

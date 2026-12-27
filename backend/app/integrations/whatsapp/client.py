@@ -181,6 +181,46 @@ class WhatsAppClient:
             resp.raise_for_status()
             return resp.json()
 
+    async def send_interactive_buttons(
+        self,
+        to_phone: str,
+        body_text: str,
+        buttons: list[tuple[str, str]],
+    ) -> dict[str, Any]:
+        """Send WhatsApp interactive reply buttons (up to 3 buttons: [(id, title), ...])."""
+        if not self.is_configured():
+            return {"status": "skipped", "reason": "whatsapp_not_configured"}
+        digits = "".join(ch for ch in to_phone if ch.isdigit())
+        if len(digits) == 10:
+            digits = f"91{digits}"
+        url = (
+            f"https://graph.facebook.com/{self.settings.whatsapp_api_version}/"
+            f"{self.settings.whatsapp_phone_number_id}/messages"
+        )
+        headers = {
+            "Authorization": f"Bearer {self.settings.whatsapp_access_token}",
+            "Content-Type": "application/json",
+        }
+        action_buttons = [
+            {"type": "reply", "reply": {"id": btn_id[:256], "title": title[:20]}}
+            for btn_id, title in buttons[:3]
+        ]
+        payload = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": digits,
+            "type": "interactive",
+            "interactive": {
+                "type": "button",
+                "body": {"text": body_text[:1024]},
+                "action": {"buttons": action_buttons},
+            },
+        }
+        async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            return resp.json()
+
     async def send_template_message(
         self,
         to_phone: str,

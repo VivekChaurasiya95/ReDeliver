@@ -19,6 +19,8 @@ def _isolate_test_env(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("WHATSAPP_PHONE_NUMBER_ID", "")
     monkeypatch.setenv("WHATSAPP_APP_SECRET", "")
     monkeypatch.setenv("WHATSAPP_VERIFY_TOKEN", "")
+    monkeypatch.setenv("WEBHOOK_SECRET", "")
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", "")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

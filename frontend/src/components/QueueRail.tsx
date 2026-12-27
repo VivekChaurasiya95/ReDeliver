@@ -257,7 +257,12 @@ export function QueueRail({
                   </div>
                   <div className="mt-2 truncate text-[11px] text-ink-muted">{getReasonLabel(shipment.reason_code)}</div>
                   <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <StateBadge state={shipment.conversation_state} />
+                    <div className="flex items-center gap-1.5">
+                      <StateBadge state={shipment.conversation_state} />
+                      {shipment.high_value && (
+                        <Badge tone="warning" className="px-1.5 text-[9px]">High Value</Badge>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5">
                       {shipment.human_takeover && <UserCheck className="h-3.5 w-3.5 text-warning-text" aria-label="Human controlled" />}
                       {shipment.opted_out && <ShieldAlert className="h-3.5 w-3.5 text-danger-text" aria-label="Customer opted out" />}

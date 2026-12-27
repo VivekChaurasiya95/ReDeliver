@@ -10,7 +10,8 @@ import { QueueRail } from "@/components/QueueRail";
 import { useOpsSession } from "@/components/ops/OpsSessionContext";
 import { Alert, Button, Dialog, Field, IconButton, Input } from "@/components/ui";
 import { useToast } from "@/components/ui";
-import { ApiError, opsApi } from "@/lib/api";
+import { playVoiceReply } from "@/components/VoiceRecorderButton";
+import { ApiError, API_BASE, opsApi } from "@/lib/api";
 import { formatRelativeTime, isRecent } from "@/lib/format";
 import { canSendHumanMessage, matchesQueueView, type QueueView } from "@/lib/workflow";
 import type {
@@ -57,6 +58,7 @@ export default function OpsConsolePage() {
 
   const [composerInput, setComposerInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [callingVoice, setCallingVoice] = useState(false);
   const [takingOver, setTakingOver] = useState(false);
   const [retryingActionId, setRetryingActionId] = useState<string | null>(null);
 
@@ -206,6 +208,29 @@ export default function OpsConsolePage() {
     return () => window.clearInterval(interval);
   }, [loadQueue, loadMetrics, loadPoller]);
 
+  // Real-time Server-Sent Events (SSE) stream for instant message & TMS updates
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const source = new EventSource(`${API_BASE}/api/ops/events`, { withCredentials: true });
+    const handleUpdate = (ev: MessageEvent) => {
+      try {
+        const data = JSON.parse(ev.data) as { conversation_id?: string };
+        loadQueue(true);
+        loadMetrics();
+        if (data.conversation_id && data.conversation_id === selectedId) {
+          loadConversation(data.conversation_id, { updateUrl: false, silent: true, preserveDraft: true });
+        }
+      } catch {
+        // Ignore malformed keepalive frames
+      }
+    };
+    source.addEventListener("update", handleUpdate);
+    return () => {
+      source.removeEventListener("update", handleUpdate);
+      source.close();
+    };
+  }, [selectedId, loadQueue, loadMetrics, loadConversation]);
+
   async function handleTakeover(takeover: boolean) {
     if (!selected || takingOver) return;
     setTakingOver(true);
@@ -290,6 +315,32 @@ export default function OpsConsolePage() {
       notify({ tone: "error", title: "Voice message not sent", description: errorText(error) });
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleVoiceCall() {
+    if (!selected || callingVoice) return;
+    setCallingVoice(true);
+    try {
+      const res = await opsApi.triggerOutboundVoiceCall(selected.conversation_id, opsKey);
+      notify({
+        tone: "success",
+        title: `Outbound AI voice call (${res.language})`,
+        description: res.provider === "twilio"
+          ? `Placed live Twilio call (${res.call_sid || "queued"}).`
+          : "Generated localized voice call audio.",
+      });
+      await loadConversation(selected.conversation_id, { updateUrl: false, silent: true, preserveDraft: true });
+      await playVoiceReply({
+        audio_base64: res.audio_base64,
+        mime_type: res.mime_type,
+        text: res.script,
+        language: res.language,
+      });
+    } catch (error) {
+      notify({ tone: "error", title: "Voice call failed", description: errorText(error) });
+    } finally {
+      setCallingVoice(false);
     }
   }
 
@@ -451,6 +502,8 @@ export default function OpsConsolePage() {
             onComposerInputChange={setComposerInput}
             onSend={handleSendMessage}
             onSendVoice={handleSendVoice}
+            onVoiceCall={handleVoiceCall}
+            callingVoice={callingVoice}
             onTakeover={handleTakeover}
             onRetryLoad={() => selectedId && loadConversation(selectedId, { updateUrl: false })}
             onOpenInspector={() => {
@@ -465,6 +518,7 @@ export default function OpsConsolePage() {
             selected={selected}
             retryingActionId={retryingActionId}
             onRetryAction={handleRetryAction}
+            opsKey={opsKey}
           />
         </div>
       </div>

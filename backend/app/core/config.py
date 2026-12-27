@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     whatsapp_template_lang_fallback: str = "en"
 
     pii_retention_days: int = 30
+    high_value_cod_threshold_inr: int = 2500
+    razorpay_key_id: str = ""
+    razorpay_key_secret: str = ""
+    razorpay_webhook_secret: str = ""
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from_number: str = ""
+    enable_no_reply_voice_call: bool = True
     sentry_dsn: str = ""
     log_level: str = "INFO"
 

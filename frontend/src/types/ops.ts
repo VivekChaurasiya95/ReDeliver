@@ -7,6 +7,8 @@ export interface ShipmentItem {
   status: string;
   payment_mode: string;
   cod_inr: number;
+  high_value?: boolean;
+  sla_age_minutes?: number;
   attempted_at: string | null;
   conversation_id: string | null;
   conversation_state: string;

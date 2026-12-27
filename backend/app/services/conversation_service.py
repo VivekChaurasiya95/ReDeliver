@@ -39,11 +39,17 @@ from app.domain.policies import (
     validate_reattempt_request,
 )
 from app.domain.state_machine import TERMINAL_STATES, transition_state
-from app.integrations.llm.provider import build_opening_message, generate_agent_reply
+from app.integrations.llm.provider import (
+    build_opening_message,
+    generate_agent_reply,
+    localize_deterministic_reply,
+)
 from app.integrations.tms.client import TMSClient, TMSError
 from app.services.action_service import ActionService, add_timeline_event
 from app.services.brand_service import BrandService
+from app.services.payment_service import PaymentService
 from app.services.privacy_service import extract_pincode, mask_for_display, redact_for_llm
+from app.services.realtime import realtime_hub
 
 logger = logging.getLogger(__name__)
 
@@ -362,13 +368,28 @@ class ConversationService:
                 await self.actions.execute_prepaid_conversion(
                     db, conversation=conv, shipment=shipment, tms_api_key=tms_api_key
                 )
+                link_info = await PaymentService().create_payment_link(
+                    conversation_id=str(conv.id),
+                    awb=shipment.awb,
+                    amount_paise=shipment.cod_amount_paise,
+                    brand_name=shipment.brand_name,
+                )
+                add_timeline_event(
+                    db,
+                    shipment_id=shipment.id,
+                    conversation_id=conv.id,
+                    event_type="PAYMENT_LINK_GENERATED",
+                    summary_masked=f"Generated {link_info['provider']} UPI link for ₹{link_info['amount_inr']}",
+                    actor_type="agent",
+                    metadata_redacted={"provider": link_info["provider"], "payment_link_id": link_info["payment_link_id"]},
+                )
                 conv.state = ConversationState.RESOLVED.value
                 conv.outcome = Outcome.PREPAID.value
                 conv.resolved_at = now_utc()
                 return self._save_agent_reply(
                     db,
                     conv,
-                    "Your order has been switched to prepaid. You will receive the payment link shortly.",
+                    f"Your order has been switched to prepaid. Complete payment of ₹{link_info['amount_inr']} here: {link_info['short_url']}",
                 )
 
             if pending_action == "rto":
@@ -499,7 +520,8 @@ class ConversationService:
         )
 
     def _save_agent_reply(self, db: Session, conv: Conversation, raw_text: str) -> list[str]:
-        safe_text = validate_outbound_text(raw_text)
+        localized = localize_deterministic_reply(raw_text, conv.language)
+        safe_text = validate_outbound_text(localized)
         db.add(
             Message(
                 conversation_id=conv.id,
@@ -511,4 +533,8 @@ class ConversationService:
         )
         conv.last_agent_message_at = now_utc()
         db.commit()
+        realtime_hub.publish(
+            "conversation.updated",
+            {"conversation_id": str(conv.id), "shipment_id": str(conv.shipment_id), "state": conv.state},
+        )
         return [safe_text]

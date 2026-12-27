@@ -7,7 +7,7 @@ import type {
   ShipmentItem,
 } from "@/types/ops";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
 const REQUEST_TIMEOUT_MS = 20000;
 const VOICE_TIMEOUT_MS = 45000;
 
@@ -360,4 +360,25 @@ export const opsApi = {
       whatsapp: string;
     }>(`/api/ops/conversations/${conversationId}/voice`, form, headers);
   },
+
+  triggerOutboundVoiceCall: (conversationId: string, opsKey?: string) =>
+    requestJson<{
+      status: string;
+      provider: string;
+      call_sid: string | null;
+      language: string;
+      locale: string;
+      script: string;
+      audio_base64: string | null;
+      mime_type: string;
+    }>(`/api/ops/conversations/${conversationId}/voice-call`, {
+      method: "POST",
+      headers: buildHeaders(opsKey),
+    }),
+
+  checkPincode: (pincode: string, opsKey?: string) =>
+    requestJson<{ pincode: string; valid: boolean; serviceable: boolean; city?: string; state?: string }>(
+      `/api/ops/pincodes/${encodeURIComponent(pincode)}`,
+      { headers: buildHeaders(opsKey, false) }
+    ),
 };

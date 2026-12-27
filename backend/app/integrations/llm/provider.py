@@ -76,6 +76,61 @@ def build_opening_message(
     return text
 
 
+def localize_deterministic_reply(text: str, language: str) -> str:
+    """Provide native Hindi (Devanagari) and Tamil script replies for deterministic agent responses."""
+    if language not in {"hi", "ta"}:
+        return text
+
+    exact_hi = {
+        "You have been opted out and will not receive further automated messages for this shipment.":
+            "आपको ऑप्ट-आउट कर दिया गया है। अब इस शिपमेंट के लिए आपको आगे कोई स्वचालित संदेश नहीं भेजा जाएगा।",
+        "Which date (today to 3 days ahead, excluding Sunday) works for you?":
+            "आपके लिए कौन सी तारीख (आज से अगले 3 दिनों में, रविवार छोड़कर) सही रहेगी?",
+        "Which slot works best: morning, afternoon, or evening?":
+            "कौन सा समय सबसे सही रहेगा: सुबह (morning), दोपहर (afternoon), या शाम (evening)?",
+        "Please confirm if you'd like to convert this COD order to prepaid so we can send the payment link.":
+            "कृपया पुष्टि करें कि क्या आप इस COD ऑर्डर को प्रीपेड में बदलना चाहते हैं ताकि हम पेमेंट लिंक भेज सकें।",
+        "Just to confirm, would you like to cancel and return this shipment?":
+            "कृपया पुष्टि करें, क्या आप इस शिपमेंट को रद्द करके वापस (रिटर्न) भेजना चाहते हैं?",
+        "Understood. We have confirmed the return to origin (RTO) for this shipment.":
+            "समझ गए। हमने इस शिपमेंट के लिए रिटर्न (RTO) की पुष्टि कर दी है।",
+        "Could you please let me know if you'd like a reattempt (share date and morning/afternoon/evening slot), an address update, or prepaid conversion?":
+            "कृपया बताएं कि क्या आप दोबारा डिलीवरी (तारीख और सुबह/दोपहर/शाम का समय बताएं), पता अपडेट, या प्रीपेड विकल्प चुनना चाहेंगे?",
+    }
+    exact_ta = {
+        "You have been opted out and will not receive further automated messages for this shipment.":
+            "உங்கள் விருப்பத்தின்படி இனி இந்த ஆர்டருக்கு தானியங்கி செய்திகள் அனுப்பப்படாது.",
+        "Which date (today to 3 days ahead, excluding Sunday) works for you?":
+            "எந்த தேதி (இன்று முதல் 3 நாட்களுக்குள், ஞாயிறு தவிர) உங்களுக்கு வசதியாக இருக்கும்?",
+        "Which slot works best: morning, afternoon, or evening?":
+            "எந்த நேரம் வசதியாக இருக்கும்: காலை (morning), மதியம் (afternoon), அல்லது மாலை (evening)?",
+        "Please confirm if you'd like to convert this COD order to prepaid so we can send the payment link.":
+            "இந்த COD ஆர்டரை prepaid-ஆக மாற்ற விரும்புகிறீர்களா என்பதை உறுதிப்படுத்தவும், உடனே payment link அனுப்புகிறோம்.",
+        "Just to confirm, would you like to cancel and return this shipment?":
+            "இந்த ஆர்டரை ரத்து செய்து திருப்பி அனுப்ப (return) வேண்டுமா என்பதை உறுதிப்படுத்தவும்.",
+        "Understood. We have confirmed the return to origin (RTO) for this shipment.":
+            "சரி, இந்த ஆர்டருக்கான திருப்பி அனுப்பும் (RTO) கோரிக்கை உறுதி செய்யப்பட்டது.",
+        "Could you please let me know if you'd like a reattempt (share date and morning/afternoon/evening slot), an address update, or prepaid conversion?":
+            "மறு டெலிவரி (தேதி மற்றும் காலை/மதியம்/மாலை நேரம்), முகவரி மாற்றம், அல்லது prepaid மாற்றம் — எது வேண்டும் என்பதைத் தெரிவிக்கவும்.",
+    }
+    table = exact_hi if language == "hi" else exact_ta
+    if text in table:
+        return table[text]
+    if text.startswith("Please confirm if we should schedule the reattempt for "):
+        if language == "hi":
+            return f"कृपया पुष्टि करें: {text.replace('Please confirm if we should schedule the reattempt for ', 'क्या हम दोबारा डिलीवरी शेड्यूल करें — ')}"
+        return f"தயவுசெய்து உறுதிப்படுத்தவும்: {text.replace('Please confirm if we should schedule the reattempt for ', 'மறு டெலிவரி நேரம் — ')}"
+    if text.startswith("Your delivery reattempt is confirmed for "):
+        if language == "hi":
+            return text.replace("Your delivery reattempt is confirmed for ", "आपकी दोबारा डिलीवरी की पुष्टि हो गई है: ")
+        return text.replace("Your delivery reattempt is confirmed for ", "உங்கள் மறு டெலிவரி உறுதி செய்யப்பட்டது: ")
+    if text.startswith("Your delivery address for pincode "):
+        if language == "hi":
+            return text.replace("Your delivery address for pincode ", "पिनकोड ").replace(" has been updated.", " के लिए आपका डिलीवरी पता अपडेट कर दिया गया है।")
+        return text.replace("Your delivery address for pincode ", "பின்கோடு ").replace(" has been updated.", " முகவரி புதுப்பிக்கப்பட்டது.")
+    return text
+
+
 async def generate_agent_reply(
     *,
     masked_customer_message: str,

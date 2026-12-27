@@ -1,7 +1,9 @@
 "use client";
 
-import { Activity, AlertTriangle, CheckCircle2, Clock3, Package, RefreshCw, X } from "lucide-react";
-import { Badge, Button, EmptyState, IconButton, StateBadge } from "@/components/ui";
+import { useState } from "react";
+import { Activity, AlertTriangle, CheckCircle2, Clock3, MapPin, Package, RefreshCw, X } from "lucide-react";
+import { Badge, Button, EmptyState, IconButton, Input, StateBadge } from "@/components/ui";
+import { opsApi } from "@/lib/api";
 import { formatDateTimeIST, formatINR, humanize } from "@/lib/format";
 import { getLanguageLabel } from "@/lib/workflow";
 import type { ConversationDetail, TMSActionItem } from "@/types/ops";
@@ -10,6 +12,7 @@ interface InspectorPanelProps {
   selected: ConversationDetail | null;
   retryingActionId: string | null;
   onRetryAction: (actionId: string) => void;
+  opsKey?: string;
   onClose?: () => void;
 }
 
@@ -79,7 +82,31 @@ function ActionCard({
   );
 }
 
-export function InspectorPanel({ selected, retryingActionId, onRetryAction, onClose }: InspectorPanelProps) {
+export function InspectorPanel({ selected, retryingActionId, onRetryAction, opsKey, onClose }: InspectorPanelProps) {
+  const [pinInput, setPinInput] = useState("");
+  const [pinChecking, setPinChecking] = useState(false);
+  const [pinResult, setPinResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function handleCheckPincode(e: React.FormEvent) {
+    e.preventDefault();
+    const clean = pinInput.trim();
+    if (!clean || pinChecking) return;
+    setPinChecking(true);
+    setPinResult(null);
+    try {
+      const res = await opsApi.checkPincode(clean, opsKey);
+      setPinResult({
+        ok: res.valid && res.serviceable,
+        text: res.valid && res.serviceable
+          ? `${res.pincode} is serviceable${res.city ? ` (${res.city})` : ""}`
+          : `${res.pincode} is not serviceable`,
+      });
+    } catch (err) {
+      setPinResult({ ok: false, text: err instanceof Error ? err.message : "Pincode lookup failed" });
+    } finally {
+      setPinChecking(false);
+    }
+  }
   return (
     <aside className="surface flex h-full min-h-0 flex-col overflow-hidden rounded-[10px]" aria-label="Shipment and TMS details">
       <header className="flex items-center justify-between border-b border-line px-4 py-3.5">
@@ -153,6 +180,30 @@ export function InspectorPanel({ selected, retryingActionId, onRetryAction, onCl
                 <dd className="font-mono-tabular font-medium text-ink-secondary">{selected.awb_masked}</dd>
               </div>
             </dl>
+          </section>
+
+          <section className="border-b border-line p-4">
+            <div className="mb-2.5 flex items-center gap-2">
+              <MapPin className="h-4 w-4 text-ink-muted" />
+              <h3 className="text-xs font-semibold text-ink-secondary">Pincode serviceability check</h3>
+            </div>
+            <form onSubmit={handleCheckPincode} className="flex gap-2">
+              <Input
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="6-digit pincode"
+                maxLength={6}
+                className="h-8 flex-1 font-mono-tabular text-xs"
+              />
+              <Button type="submit" size="sm" variant="secondary" loading={pinChecking} disabled={pinInput.trim().length !== 6}>
+                Check
+              </Button>
+            </form>
+            {pinResult && (
+              <p className={`mt-2 text-[11px] font-medium ${pinResult.ok ? "text-success-text" : "text-danger-text"}`}>
+                {pinResult.text}
+              </p>
+            )}
           </section>
 
           <section className="border-b border-line p-4">

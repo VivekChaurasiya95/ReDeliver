@@ -9,9 +9,11 @@ from app.core.config import get_settings
 from app.core.security import hmac_fingerprint
 from app.db.models import Conversation, Shipment
 from app.db.session import get_db
+from app.domain.enums import ConversationState
 from app.integrations.whatsapp.client import WhatsAppClient, normalize_phone_digits
 from app.services.action_service import add_timeline_event
 from app.services.conversation_service import ConversationService
+from app.services.realtime import realtime_hub
 from app.services.voice_service import VoiceService
 
 logger = logging.getLogger(__name__)
@@ -53,7 +55,7 @@ async def receive_whatsapp_webhook(
             value = change.get("value", {})
             for msg in value.get("messages", []):
                 msg_type = msg.get("type")
-                if msg_type not in {"text", "audio"}:
+                if msg_type not in {"text", "audio", "interactive"}:
                     continue
                 sender_phone = msg.get("from", "")
                 if not sender_phone:
@@ -98,6 +100,10 @@ async def receive_whatsapp_webhook(
                         )
                         db.commit()
                         continue
+                elif msg_type == "interactive":
+                    inter = msg.get("interactive") or {}
+                    btn = inter.get("button_reply") or inter.get("list_reply") or {}
+                    text_body = (btn.get("title") or btn.get("id") or "").strip()
                 else:
                     text_body = (msg.get("text") or {}).get("body", "").strip()
 
@@ -113,6 +119,10 @@ async def receive_whatsapp_webhook(
                 db.refresh(conv)
                 reply_lang = detected_lang or conv.language or "en"
                 processed += 1
+                realtime_hub.publish(
+                    "whatsapp.inbound",
+                    {"conversation_id": str(conv.id), "shipment_id": str(conv.shipment_id), "state": conv.state},
+                )
 
                 for reply_text in replies:
                     localized_reply = await voice_service.localize_reply(reply_text, reply_lang) if is_voice else reply_text
@@ -125,7 +135,18 @@ async def receive_whatsapp_webhook(
                                         tts_bytes, mime_type=tts_mime, filename="redeliver-reply.mp3"
                                     )
                                     await wa_client.send_audio_message(sender_phone, out_media_id)
-                            await wa_client.send_text_message(sender_phone, localized_reply)
+                            if (
+                                not is_voice
+                                and conv.state == ConversationState.NEEDS_CONFIRMATION.value
+                                and hasattr(wa_client, "send_interactive_buttons")
+                            ):
+                                await wa_client.send_interactive_buttons(
+                                    sender_phone,
+                                    localized_reply,
+                                    [("yes_confirm", "Yes, confirm"), ("no_cancel", "Cancel")],
+                                )
+                            else:
+                                await wa_client.send_text_message(sender_phone, localized_reply)
                             replies_sent += 1
                         except Exception as exc:
                             logger.warning("WhatsApp reply failed: %s", type(exc).__name__)

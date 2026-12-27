@@ -16,6 +16,7 @@ from app.integrations.whatsapp.client import WhatsAppClient, normalize_phone_dig
 from app.services.action_service import add_timeline_event
 from app.services.brand_service import BrandService
 from app.services.privacy_service import mask_for_display
+from app.services.realtime import realtime_hub
 
 logger = logging.getLogger(__name__)
 
@@ -91,19 +92,36 @@ class IngestionService:
         if existing_conv is not None:
             return existing_conv
 
+        settings = get_settings()
         brand_rules = self.brands.get_brand_rules(db, shipment)
         requested_lang = shipment.preferred_language if shipment.preferred_language in {"en", "hinglish", "hi", "ta"} else "en"
         lang = self.brands.resolve_language(brand_rules, requested_lang)
+        high_value = (
+            shipment.payment_mode == "COD"
+            and shipment.cod_amount_paise >= settings.high_value_cod_threshold_inr * 100
+        )
+        initial_state = ConversationState.CONTACTED.value
         conv = Conversation(
             shipment_id=shipment.id,
-            state=ConversationState.CONTACTED.value,
+            state=initial_state,
             language=lang,
             tms_credential_ciphertext=encrypt_text(tms_api_key) if tms_api_key else None,
-            pending_slots={},
+            pending_slots={"high_value": True} if high_value else {},
             last_agent_message_at=now_utc(),
         )
         db.add(conv)
         db.flush()
+
+        if high_value:
+            add_timeline_event(
+                db,
+                shipment_id=shipment.id,
+                conversation_id=conv.id,
+                event_type="HIGH_VALUE_COD_FLAGGED",
+                summary_masked=f"High-value COD (₹{round(shipment.cod_amount_paise / 100, 2)}) prioritized for SLA",
+                actor_type="system",
+                metadata_redacted={"cod_inr": round(shipment.cod_amount_paise / 100, 2)},
+            )
 
         opening = validate_outbound_text(
             build_opening_message(
@@ -173,6 +191,10 @@ class IngestionService:
                 )
             db.commit()
 
+        realtime_hub.publish(
+            "shipment.ingested",
+            {"shipment_id": str(shipment.id), "conversation_id": str(conv.id), "high_value": high_value},
+        )
         return conv
 
     async def poll_open_ndrs(self, db: Session, api_key: str, per_page: int = 50) -> int:

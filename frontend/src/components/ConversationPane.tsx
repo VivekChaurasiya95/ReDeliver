@@ -9,6 +9,7 @@ import {
   FlaskConical,
   MessageCircle,
   PanelRight,
+  PhoneCall,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -41,6 +42,8 @@ interface ConversationPaneProps {
   onComposerInputChange: (value: string) => void;
   onSend: (event: React.FormEvent) => void;
   onSendVoice?: (payload: { blob: Blob | null; transcript: string; languageHint: string }) => Promise<void> | void;
+  onVoiceCall?: () => Promise<void> | void;
+  callingVoice?: boolean;
   onTakeover: (takeover: boolean) => void;
   onRetryLoad: () => void;
   onOpenInspector?: () => void;
@@ -109,6 +112,8 @@ export function ConversationPane({
   onComposerInputChange,
   onSend,
   onSendVoice,
+  onVoiceCall,
+  callingVoice = false,
   onTakeover,
   onRetryLoad,
   onOpenInspector,
@@ -217,6 +222,18 @@ export function ConversationPane({
         </div>
 
         <div className="flex items-center gap-2">
+          {onVoiceCall && !selected.opted_out && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<PhoneCall className="h-4 w-4" />}
+              loading={callingVoice}
+              onClick={onVoiceCall}
+              title="Trigger outbound AI voice call in customer's language"
+            >
+              <span className="hidden sm:inline">AI Call</span>
+            </Button>
+          )}
           {onOpenInspector && (
             <Button variant="secondary" size="sm" icon={<PanelRight className="h-4 w-4" />} onClick={onOpenInspector} className="xl:hidden">
               Details
