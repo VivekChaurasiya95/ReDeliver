@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowUp, ArrowUpRight } from "lucide-react";
 import { Brand } from "@/components/Brand";
-import { ThemeToggle } from "@/components/theme/ThemeToggle";
 
 export function Footer() {
   return (
@@ -112,7 +112,17 @@ export function Footer() {
             <span className="hidden sm:inline">·</span>
             <span>English · Hinglish · हिन्दी · தமிழ்</span>
           </div>
-          <ThemeToggle compact />
+          <motion.button
+            type="button"
+            whileHover={{ y: -2 }}
+            whileTap={{ scale: 0.96 }}
+            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            aria-label="Return to top"
+            className="focus-ring group inline-flex items-center gap-2 rounded-full border border-line bg-subtle px-3.5 py-1.5 text-xs font-semibold text-ink-secondary transition hover:border-accent/50 hover:text-ink"
+          >
+            <span>Return to top</span>
+            <ArrowUp className="h-3.5 w-3.5 text-accent-strong transition-transform duration-200 group-hover:-translate-y-0.5" />
+          </motion.button>
         </div>
       </div>
     </footer>

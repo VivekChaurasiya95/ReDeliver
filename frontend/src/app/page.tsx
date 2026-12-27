@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
+import { animate, motion, useInView } from "framer-motion";
 import {
   ArrowRight,
   CheckCircle2,
@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { Footer } from "@/components/Footer";
+import { HeroRescuePreview } from "@/components/HeroRescuePreview";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { Badge, Button, Card, Skeleton } from "@/components/ui";
 import { publicApi, type PublicSummary } from "@/lib/api";
@@ -78,6 +79,32 @@ const CAPABILITIES = [
   },
 ];
 
+function AnimatedMetric({ value, duration = 1.1 }: { value: string; duration?: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, margin: "-40px" });
+  const match = value.match(/^(\d+(?:\.\d+)?)(.*)$/);
+  const target = match ? Number(match[1]) : null;
+  const decimals = match && match[1].includes(".") ? match[1].split(".")[1].length : 0;
+  const suffix = match ? match[2] : "";
+  const [display, setDisplay] = useState(() =>
+    target !== null ? `${(0).toFixed(decimals)}${suffix}` : value
+  );
+
+  useEffect(() => {
+    if (!inView || target === null) return;
+    const controls = animate(0, target, {
+      duration,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (latest) => {
+        setDisplay(`${latest.toFixed(decimals)}${suffix}`);
+      },
+    });
+    return () => controls.stop();
+  }, [inView, target, decimals, suffix, duration]);
+
+  return <span ref={ref}>{target === null ? value : display}</span>;
+}
+
 export default function LandingPage() {
   const [summary, setSummary] = useState<PublicSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
@@ -120,99 +147,43 @@ export default function LandingPage() {
       </header>
 
       <main>
-        <section className="relative overflow-hidden border-b border-line bg-card">
+        <section className="relative flex overflow-hidden border-b border-line bg-card lg:min-h-[calc(100vh-68px)] lg:items-center">
           <div className="grid-texture pointer-events-none absolute inset-0 opacity-80" style={{ maskImage: "radial-gradient(80% 70% at 70% 40%, black, transparent 85%)" }} />
           <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
-          <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-[0.95fr_1.05fr] lg:py-24">
-            <div>
-              <h1 className="text-balance max-w-xl text-4xl font-semibold leading-[1.04] tracking-[-0.025em] text-ink sm:text-5xl lg:text-[64px]">
+          <div className="mx-auto grid w-full max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-[0.95fr_1.05fr] lg:py-20">
+            <motion.div
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.45, ease: "easeOut" }}
+            >
+              <h1 className="text-balance max-w-xl text-4xl font-semibold leading-[1.04] tracking-[-0.025em] text-ink sm:text-5xl lg:text-[62px]">
                 Failed deliveries don’t have to become returns.
               </h1>
               <p className="mt-5 max-w-xl text-base leading-7 text-ink-muted">
-                ReDeliver contacts customers in their language, resolves delivery issues under policy guardrails, and gives your operations team a clear, auditable path from NDR to resolution.
+                ReDeliver contacts customers in their language via WhatsApp and voice, resolves delivery issues under strict policy guardrails, and writes verified outcomes back to your TMS.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <Link
-                  href="/ops"
-                  className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink hover:bg-accent-hover"
-                >
-                  Launch operations workspace
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/ops/simulator"
-                  className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-line bg-card px-5 py-2.5 text-sm font-semibold text-ink-secondary hover:bg-card"
-                >
-                  Test a customer journey
-                </Link>
+                <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}>
+                  <Link
+                    href="/ops"
+                    className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-md bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink shadow-sm transition hover:bg-accent-hover"
+                  >
+                    Launch operations workspace
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </motion.div>
+                <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}>
+                  <Link
+                    href="/ops/simulator"
+                    className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-[10px] border border-line bg-card px-5 py-2.5 text-sm font-semibold text-ink-secondary transition hover:border-line-strong"
+                  >
+                    Test a customer journey
+                  </Link>
+                </motion.div>
               </div>
-            </div>
+            </motion.div>
 
-            <div className="relative">
-              <div className="absolute -inset-5 -z-10 rounded-[32px] bg-gradient-to-br from-subtle via-subtle to-accent-soft" />
-              <Card className="overflow-hidden rounded-[14px] border-line shadow-[0_24px_70px_rgba(22,26,48,0.12)]">
-                <div className="flex items-center justify-between border-b border-line bg-card px-4 py-3">
-                  <div className="flex items-center gap-2">
-                    <img src="/logo.svg" alt="" className="h-6 w-6 rounded-md" />
-                    <span className="text-xs font-semibold">Rescue desk</span>
-                    <Badge tone="neutral">Product preview</Badge>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-hover" />
-                    <span className="h-2 w-2 rounded-full bg-hover" />
-                    <span className="h-2 w-2 rounded-full bg-hover" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-[110px_1fr] bg-subtle sm:grid-cols-[150px_1fr]">
-                  <div className="border-r border-line bg-card p-3">
-                    <div className="mb-3 text-[9px] font-semibold uppercase tracking-wider text-ink-muted">Case queue</div>
-                    {[
-                      ["DLV••••C5", "Needs human", "danger"],
-                      ["DLV••••A2", "Awaiting customer", "warning"],
-                      ["DLV••••7F", "Resolved", "success"],
-                    ].map(([awb, state, tone], index) => (
-                      <div key={awb} className={`mb-2 rounded-lg border p-2.5 ${index === 0 ? "border-line bg-hover" : "border-line bg-card"}`}>
-                        <div className="font-mono-tabular text-[9px] font-semibold text-ink-secondary">{awb}</div>
-                        <div className="mt-2"><Badge tone={tone as "danger" | "warning" | "success"} className="px-1.5 text-[8px]">{state}</Badge></div>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="p-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-mono-tabular text-[11px] font-semibold">DLV••••C5</div>
-                        <div className="mt-0.5 text-[9px] text-ink-muted">Address issue · Hinglish</div>
-                      </div>
-                      <div className="rounded bg-accent px-2 py-1 text-[9px] font-semibold text-accent-ink">Take over</div>
-                    </div>
-                    <div className="mt-4 space-y-2.5">
-                      <div className="max-w-[82%] rounded-[10px] rounded-tl-sm border border-line bg-card p-2.5 text-[9px] leading-4 text-ink-muted">
-                        Mera address update karna hai.
-                      </div>
-                      <div className="ml-auto max-w-[84%] rounded-[10px] rounded-tr-sm bg-agent-bubble p-2.5 text-[9px] leading-4 text-white">
-                        Please share your house number, landmark, and pincode.
-                      </div>
-                      <div className="max-w-[82%] rounded-[10px] rounded-tl-sm border border-line bg-card p-2.5 text-[9px] leading-4 text-ink-muted">
-                        House 24, near City Mall, 560001.
-                      </div>
-                    </div>
-                    <div className="mt-4 rounded-lg border border-success-border bg-success-bg p-2.5">
-                      <div className="flex items-center justify-between text-[9px]">
-                        <span className="font-semibold text-success-text">Address update</span>
-                        <span className="font-semibold text-success-text">TMS confirmed</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-              <div className="absolute -bottom-5 -left-3 hidden items-center gap-2 rounded-[10px] border border-line bg-card px-3.5 py-3 shadow-lg sm:flex">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-success-bg text-success-text"><CheckCircle2 className="h-4 w-4" /></div>
-                <div>
-                  <div className="text-[10px] font-semibold text-ink-secondary">Customer confirmed</div>
-                  <div className="text-[9px] text-ink-muted">Idempotent write verified</div>
-                </div>
-              </div>
-            </div>
+            <HeroRescuePreview />
           </div>
         </section>
 
@@ -302,7 +273,7 @@ export default function LandingPage() {
 
                       <div className="mt-4 flex items-baseline justify-between gap-2">
                         <div className="text-3xl font-bold tracking-[-0.03em] text-ink tabular-nums">
-                          {metric.value}
+                          <AnimatedMetric value={metric.value} />
                         </div>
                       </div>
                       <div className="mt-1 text-xs font-medium text-ink-muted">{metric.label}</div>
@@ -359,13 +330,13 @@ export default function LandingPage() {
                   transition={{ duration: 0.32, delay: idx * 0.08 }}
                   whileHover={{ y: -3 }}
                 >
-                  <Card className="h-full p-6 transition-colors hover:border-line-strong">
+                  <Card className="group h-full p-6 transition-all duration-200 hover:border-accent/40 hover:shadow-md">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono-tabular rounded-md bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-strong">
+                      <span className="font-mono-tabular rounded-md bg-accent-soft px-2.5 py-1 text-xs font-bold text-accent-strong transition-transform duration-200 group-hover:scale-105">
                         Step {item.step}
                       </span>
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink-secondary">
-                        <Icon className="h-4 w-4" />
+                      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-subtle text-ink-secondary transition-colors duration-200 group-hover:border-accent/40 group-hover:text-accent-strong">
+                        <Icon className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
                       </div>
                     </div>
                     <h3 className="mt-6 text-base font-semibold text-ink">{item.title}</h3>
@@ -490,14 +461,24 @@ export default function LandingPage() {
               </div>
 
               <div className="mt-8 grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
-                  <div className="text-xl font-bold text-white tabular-nums">100%</div>
+                <motion.div
+                  whileHover={{ y: -2 }}
+                  transition={{ duration: 0.2 }}
+                  className="rounded-xl border border-white/10 bg-white/[0.04] p-4 transition-colors hover:border-white/25"
+                >
+                  <div className="text-xl font-bold text-white tabular-nums">
+                    <AnimatedMetric value="100%" duration={0.9} />
+                  </div>
                   <div className="mt-0.5 text-[11px] text-white/60">STOP opt-out enforcement</div>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
+                </motion.div>
+                <motion.div
+                  whileHover={{ y: -2 }}
+                  transition={{ duration: 0.2 }}
+                  className="rounded-xl border border-white/10 bg-white/[0.04] p-4 transition-colors hover:border-accent/40"
+                >
                   <div className="text-xl font-bold text-accent-hover tabular-nums">0</div>
                   <div className="mt-0.5 text-[11px] text-white/60">Raw PII in AI prompts</div>
-                </div>
+                </motion.div>
               </div>
             </motion.div>
 
@@ -560,22 +541,35 @@ export default function LandingPage() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, margin: "-60px" }}
             transition={{ duration: 0.35 }}
-            className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-line bg-card p-7 shadow-xs sm:p-9 lg:flex-row lg:items-center"
+            className="relative overflow-hidden flex flex-col items-start justify-between gap-6 rounded-2xl border border-line bg-card p-7 shadow-xs sm:p-10 lg:flex-row lg:items-center"
           >
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-accent-strong">
-                <PackageCheck className="h-4 w-4" /> Start with the queue
+              <div className="inline-flex items-center gap-2.5 border-l-2 border-accent pl-3 text-xs font-semibold tracking-wide text-ink-secondary">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+                <span>WhatsApp &amp; Voice AI · Built for D2C Logistics</span>
               </div>
-              <h2 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-ink">See what needs attention, then act with confidence.</h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-muted">Open the rescue desk to review cases, or use the simulator to understand the customer journey first.</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-[-0.03em] text-ink sm:text-3xl">
+                See what needs attention, then act with confidence.
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-muted">
+                Open the rescue desk to review live cases, or use the simulator to experience the multilingual customer journey first.
+              </p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2.5">
-              <Link href="/ops/simulator" className="focus-ring inline-flex min-h-11 items-center rounded-xl border border-line bg-subtle px-5 py-2.5 text-sm font-semibold text-ink-secondary transition hover:border-line-strong hover:bg-hover">
-                Open simulator
-              </Link>
-              <Link href="/ops" className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink transition hover:bg-accent-hover">
-                Open rescue desk <ArrowRight className="h-4 w-4" />
-              </Link>
+              <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}>
+                <Link href="/ops/simulator" className="focus-ring inline-flex min-h-11 items-center rounded-xl border border-line bg-subtle px-5 py-2.5 text-sm font-semibold text-ink-secondary transition hover:border-line-strong hover:bg-hover">
+                  Open simulator
+                </Link>
+              </motion.div>
+              <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }}>
+                <Link href="/ops" className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-ink shadow-sm transition hover:bg-accent-hover">
+                  Open rescue desk <ArrowRight className="h-4 w-4" />
+                </Link>
+              </motion.div>
             </div>
           </motion.div>
         </section>

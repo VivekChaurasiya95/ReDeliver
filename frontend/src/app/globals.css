@@ -193,6 +193,11 @@
   }
 
   ::selection {
+    background: rgba(245, 59, 10, 0.16);
+    color: var(--ink);
+  }
+
+  .dark ::selection {
     background: var(--accent);
     color: var(--accent-ink);
   }
