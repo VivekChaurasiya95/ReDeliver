@@ -1,14 +1,14 @@
-﻿"use client";
+"use client";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 export type Theme = "light" | "dark";
 const ThemeContext = createContext<{theme: Theme; toggleTheme: () => void} | null>(null);
 function applyTheme(theme: Theme) { document.documentElement.dataset.theme = theme; document.documentElement.style.colorScheme = theme; }
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>("light");
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const stored = window.localStorage.getItem("redeliver-theme");
-    const initial: Theme = stored === "light" || stored === "dark" ? stored : "dark";
+    const initial: Theme = stored === "light" || stored === "dark" ? stored : "light";
     setTheme(initial); applyTheme(initial); setReady(true);
   }, []);
   useEffect(() => {
