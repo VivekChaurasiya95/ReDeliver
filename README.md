@@ -218,8 +218,48 @@ ReDeliver/
 
 ---
 
+## 🔐 Test Logins (Development Mode)
+
+In development (`APP_ENV=development`), ReDeliver seeds two pilot operator accounts on first login (and exposes one-click fill buttons on `/login`):
+
+| Role | Email | Password | Capabilities |
+| :--- | :--- | :--- | :--- |
+| **Ops Lead** (`ops_lead`) | `lead@redeliver.in` | `redeliver123` | Full Rescue Desk, Sync NDRs, Brand Config, Team Management |
+| **Desk Agent** (`desk_agent`) | `agent@redeliver.in` | `redeliver123` | Rescue Desk queue, Human Takeover, Text/Voice Replies, TMS Retry |
+
+*(In `APP_ENV=production`, dev seeding is disabled; create your first `ops_lead` via `python -m app.cli create-admin ...`.)*
+
+---
+
+## 📊 Feature Status
+
+| Requirement | Status | Implementation |
+| :--- | :--- | :--- |
+| **M1: Discovery Note** | Complete | `docs/discovery.md` |
+| **M2: TMS Integration** | Complete | Rate-limited (30 RPM), backoff, pagination, idempotent write-backs |
+| **M3: Conversation Agent** | Complete | 5 NDR flows, 10+ languages, pincode check, 1-reminder cap, polite close |
+| **M4: Write-Back & Timeline** | Complete | `actions` ledger + per-shipment `timeline_events` |
+| **M5: Ops Console** | Complete | `/ops` 3-pane Rescue Desk, SSE live stream, takeover, `/ops/performance` |
+| **M6: Safety & Privacy** | Complete | Fernet PII encryption, LLM/log masking, no-promise filter, `STOP` opt-out |
+| **G1: 300-Sample Eval & ₹ Cost** | Complete | `backend/eval/run_eval.py` (300 samples, ₹2.85 est. cost/rescue, ₹27,650 saved) |
+| **G2: Config per Brand** | Complete | Runtime enforcement + `/ops` **Brands** modal (tone, actions, languages) |
+| **Real-User Channels** | Complete | Meta WhatsApp Cloud API (text, interactive buttons, voice notes), Twilio Voice (`NO_REPLY`), UPI Checkout (`/pay/[id]`) |
+
+---
+
+## 🤖 AI Usage Log
+
+| Area | How AI / LLMs Were Used |
+| :--- | :--- |
+| **Runtime Agent NLU & Voice** | Gemini (`gemini-2.5-flash`) is used behind `privacy_service.redact_for_llm` for open-ended multilingual intent parsing, multimodal voice transcription (STT), and same-language reply localization across 10+ Indian languages. |
+| **Deterministic Safety Boundary** | All critical rules (`STOP` opt-out, 1-reminder cap, IST Sunday validation, pincode serviceability, confirmation gates, and no-promise checks) are enforced deterministically in Python—never delegated solely to LLM prompts. |
+| **Development Assistance** | AI coding assistance was used for scaffolding, test generation, UI refactoring, and documentation; all backend invariants (27/27 pytest tests), 300-sample eval runs, and Next.js production builds were verified directly against the codebase. |
+
+---
+
 ## 📚 Documentation Index
 
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture diagram, PostgreSQL data model, and trade-offs
 - [agent.md](agent.md) — Mandatory engineering & safety rules
 - [docs/discovery.md](docs/discovery.md) & [docs/prd.md](docs/prd.md) — Product discovery and requirements
 - [docs/architecture.md](docs/architecture.md) & [docs/database.md](docs/database.md) — System architecture and PostgreSQL schema
