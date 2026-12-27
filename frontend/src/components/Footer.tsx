@@ -120,7 +120,7 @@ export function Footer() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span>© 2026 ReDeliver · Dellivery NDR Rescue</span>
             <span className="hidden sm:inline">·</span>
-            <span>English · Hinglish · हिन्दी · தமிழ்</span>
+            <span>English · Hinglish · हिन्दी · தமிழ் · తెలుగు · मराठी · മലയാളം · ಕನ್ನಡ · বাংলা · ગુજરાતી</span>
           </div>
           <motion.button
             type="button"

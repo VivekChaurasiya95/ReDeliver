@@ -3,7 +3,7 @@
   <h1>ReDeliver</h1>
   <p><strong>AI-Assisted COD Non-Delivery Rescue &amp; Operations Command Center</strong></p>
   <p>
-    Resolving failed Cash-on-Delivery shipments in English, Hinglish, Hindi, and Tamil — with deterministic policy guardrails, idempotent TMS write-backs, and live human takeover.
+    Resolving failed Cash-on-Delivery shipments across 10+ Indian languages (text &amp; voice) — with Meta WhatsApp Cloud API, Twilio outbound voice calls, UPI prepaid links, deterministic policy guardrails, idempotent TMS write-backs, and real-time SSE human takeover.
   </p>
 
   <p>
@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/PostgreSQL-16-336791?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
     <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Framer_Motion-Animated-FF6A2B?style=for-the-badge&logo=framer&logoColor=white" alt="Framer Motion" />
-    <img src="https://img.shields.io/badge/Tests-17%2F17_Passing-059669?style=for-the-badge&logo=pytest&logoColor=white" alt="Tests Passing" />
+    <img src="https://img.shields.io/badge/Tests-27%2F27_Passing-059669?style=for-the-badge&logo=pytest&logoColor=white" alt="Tests Passing" />
   </p>
 
   <p>
@@ -36,10 +36,10 @@
 
 Around **18% of COD shipments fail on the first delivery attempt**, costing D2C brands ₹150–₹200 per RTO in two-way freight. **ReDeliver** automates first-mile NDR outreach while keeping deterministic control over every courier update:
 
-- **Multilingual Outreach:** Converses naturally in **English**, **Hinglish**, **Hindi (Devanagari)**, and **Tamil (Tamil script)**.
-- **Deterministic Policy Engine:** Enforces `Asia/Kolkata` (IST) date bounds (`today` to `+3` days, excluding Sundays), valid slots (`morning`, `afternoon`, `evening`), pincode serviceability checks before address writes, and explicit customer confirmation.
-- **Idempotent TMS Sync:** Enforces **30 RPM/key** rate limits, `Retry-After` on `429`, bounded jittered retries on `5xx`, stable `Idempotency-Key`s, and automatic reconciliation of `UNKNOWN` timeout states.
-- **Live Operations Desk:** Real-time case queue, masked transcripts, 1-click **Human Takeover / Release**, **Performance Analytics**, and a **Sandbox Conversation Simulator**.
+- **Multilingual Text &amp; Voice Outreach:** Converses naturally across **English**, **Hinglish**, **Hindi (देवनागरी)**, **Tamil (தமிழ்)**, **Telugu**, **Marathi**, **Malayalam**, **Kannada**, **Bengali**, and **Gujarati** — matching the customer's spoken language in voice notes and calls.
+- **Live WhatsApp, Voice &amp; UPI Channels:** Meta WhatsApp Cloud API (text, interactive quick-reply buttons, voice notes, utility templates), Twilio Programmable Voice calls for `NO_REPLY` escalation, and Razorpay / built-in UPI checkout (`/pay/[id]`).
+- **Deterministic Policy &amp; Brand Rules:** Enforces `Asia/Kolkata` (IST) date bounds (`today` to `+3` days, excluding Sundays), valid slots, pincode serviceability checks, per-brand tone/actions/languages, and explicit customer confirmation.
+- **Idempotent TMS Sync &amp; Real-Time Ops Desk:** Enforces **30 RPM/key** rate limits, `Idempotency-Key` write-backs, high-value COD flagging (`≥ ₹2,500`), real-time SSE live stream (`/api/ops/events`), 1-click **Human Takeover**, **Performance Analytics**, and **Team &amp; Brand Management**.
 
 ---
 
@@ -162,17 +162,17 @@ npm run dev
 | Group | Endpoints | Auth |
 |---|---|---|
 | **Evaluator** | `POST /api/eval/conversations`, `POST /api/eval/conversations/{id}/messages` | Per-conversation `tms_api_key` |
-| **Customer Chat** | `POST /api/conversations/start`, `POST /api/conversations/{id}/messages`, `GET /api/conversations/{id}`, `GET /api/shipments/{awb}/timeline` | Public / Shipment scoped |
+| **Customer &amp; Voice** | `POST /api/conversations/start`, `/messages`, `/voice`, `GET /api/conversations/{id}`, `POST /api/voice/tts`, `GET /api/shipments/{awb}/timeline` | Public / Shipment scoped |
 | **Operator Auth** | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/session`, `GET /api/auth/me` | HttpOnly session cookie |
-| **Ops Console** | `GET /api/ops/shipments`, `GET /api/ops/conversations/{id}`, `/takeover`, `/release`, `/messages`, `GET /api/ops/metrics`, `GET/POST /api/ops/brands`, `POST /api/ops/actions/{id}/retry`, `GET/POST /api/ops/poller/*` | Cookie or `X-Ops-Key` (`ops_lead` / `desk_agent`) |
-| **Webhooks & Health** | `POST /api/webhooks/tms`, `GET /health/live`, `GET /health/ready`, `GET /api/public/summary` | `X-Webhook-Secret` / Public |
+| **Ops Console** | `GET /api/ops/events` (SSE), `/shipments`, `/conversations/{id}` (`/takeover`, `/release`, `/messages`, `/voice`, `/voice-call`), `GET /api/ops/pincodes/{pincode}`, `GET /api/ops/metrics`, `GET/POST /api/ops/brands`, `GET/POST/PATCH /api/ops/operators`, `POST /api/ops/actions/{id}/retry`, `GET/POST /api/ops/poller/*` | Cookie or `X-Ops-Key` (`ops_lead` / `desk_agent`) |
+| **Webhooks &amp; Health** | `POST /api/webhooks/tms`, `GET/POST /api/webhooks/whatsapp`, `POST /api/webhooks/payment`, `POST /api/webhooks/voice/twiml/{id}`, `GET /health/live`, `GET /health/ready`, `GET /api/public/summary` | Signature / Secret / Public |
 
 ---
 
 ## 🧪 Testing & Evaluation
 
 ```powershell
-# Backend unit & integration tests (17/17 passing)
+# Backend unit & integration tests (27/27 passing)
 cd d:\Projects\ReDeliver\backend
 .\.venv\Scripts\Activate.ps1
 pytest tests -v
@@ -182,10 +182,22 @@ cd d:\Projects\ReDeliver\frontend
 npx tsc --noEmit
 npm run build
 
-# Gold-label evaluation harness (with Backend running)
+# 300-sample gold-label evaluation harness (offline benchmark or live TMS)
 cd d:\Projects\ReDeliver\backend
-.\.venv\Scripts\python.exe -m eval.run_eval --tms-api-key <SANDBOX_KEY> --limit 20
+.\.venv\Scripts\python.exe -m eval.run_eval --offline
 ```
+- **Offline 300-Sample Benchmark:** `300` evaluated · `158` rescued · **₹2.85** est. cost per rescue · **₹27,650** est. RTO freight saved.
+
+---
+
+## 🚢 Production Deployment
+
+- **Docker Compose (Full Stack):** `docker compose -f docker-compose.prod.yml up -d --build` (runs PostgreSQL, FastAPI API, Background Worker, and Next.js).
+- **Render + Vercel:** Use [`render.yaml`](render.yaml) for `redeliver-api`, `redeliver-worker`, and `redeliver-db`, and deploy `frontend/` to Vercel with `NEXT_PUBLIC_API_BASE_URL` set to your API domain.
+- **Bootstrap First Production Admin:**
+  ```powershell
+  python -m app.cli create-admin --email ops@company.com --name "Ops Lead" --password "StrongPassword123"
+  ```
 
 ---
 
@@ -206,8 +218,8 @@ ReDeliver/
 │   └── tests/                   # Unit, state-machine, policy, worker, and E2E API tests
 ├── frontend/
 │   └── src/
-│       ├── app/                 # /, /features, /login, /ops, /ops/performance, /ops/simulator
-│       ├── components/          # OpsShell, TopBar, KpiStrip, QueueRail, ConversationPane, InspectorPanel, Footer, ThemeToggle
+│       ├── app/                 # /, /about, /docs, /features, /login, /pay/[id], /ops, /ops/performance, /ops/simulator
+│       ├── components/          # OpsShell, PublicNavbar, HeroRescuePreview, VoiceRecorderButton, KpiStrip, QueueRail, ConversationPane, InspectorPanel, Footer, ThemeToggle
 │       ├── lib/                 # Typed API client & formatters
 │       └── types/               # TypeScript interfaces
 ├── docs/                        # Architecture, PRD, TMS contract, API spec, safety, ADRs
