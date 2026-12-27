@@ -48,12 +48,12 @@
 @layer base {
   :root {
     color-scheme: light;
-    --surface-canvas: #f2f4f7;
+    --surface-canvas: #f4f2ed;
     --surface-card: #ffffff;
-    --surface-subtle: #f7f8fa;
-    --surface-hover: #eceff3;
-    --border-subtle: #dde1e7;
-    --border-strong: #c3c9d2;
+    --surface-subtle: #faf9f6;
+    --surface-hover: #edeae2;
+    --border-subtle: #e2ded5;
+    --border-strong: #ccc6ba;
     --text-primary: #12151b;
     --text-secondary: #48515f;
     --text-muted: #697386;
@@ -66,7 +66,7 @@
     --accent-strong: #c64712;
     --accent-soft: #fff0e8;
     --accent-ink: #1b0c05;
-    --sidebar-bg: #f7f8fa;
+    --sidebar-bg: #faf9f6;
     --agent-bubble: #1b1e3b;
     --success-bg: #ecf9f3;
     --success-solid: #08765b;
@@ -197,7 +197,7 @@
     color: var(--ink);
   }
 
-  .dark ::selection {
+  html[data-theme="dark"] ::selection {
     background: var(--accent);
     color: var(--accent-ink);
   }

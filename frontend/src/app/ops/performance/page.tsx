@@ -30,7 +30,15 @@ const LANG_LABELS: Record<string, string> = {
   hinglish: "Hinglish",
   hi: "Hindi",
   ta: "Tamil",
+  te: "Telugu",
+  mr: "Marathi",
+  ml: "Malayalam",
+  kn: "Kannada",
+  bn: "Bengali",
+  gu: "Gujarati",
 };
+
+const LANG_COLORS = ["#f53b0a", "#3b82f6", "#10b981", "#8b5cf6", "#f59e0b", "#ec4899"];
 
 const REASON_LABELS: Record<string, string> = {
   CUSTOMER_NOT_REACHABLE: "Customer Unreachable",
@@ -79,6 +87,7 @@ export default function PerformancePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
+  const [hoveredLang, setHoveredLang] = useState<string | null>(null);
 
   const loadMetrics = useCallback(async () => {
     setLoading(true);
@@ -514,100 +523,165 @@ export default function PerformancePage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay: 0.18 }}>
           <Card className="h-full p-5">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Globe2 className="h-4 w-4 text-accent-strong" />
-                <h3 className="text-sm font-semibold text-ink">Performance by language</h3>
+                <h3 className="text-sm font-semibold text-ink">Language mix &amp; rescue</h3>
               </div>
-              <span className="text-[11px] text-ink-muted">Volume & rescue rate</span>
+              <span className="text-[11px] text-ink-muted">Hover segment to inspect</span>
             </div>
             {langRows.length === 0 ? (
-              <div className="py-6 text-center text-xs text-ink-muted">No language telemetry yet.</div>
-            ) : (
-              <div className="space-y-3.5">
-                {langRows.map((row) => (
-                  <div key={row.language}>
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="font-medium text-ink-secondary">
-                        {LANG_LABELS[row.language] || row.language}
+              <div className="py-8 text-center text-xs text-ink-muted">No language telemetry yet.</div>
+            ) : (() => {
+              const totalLangVol = langRows.reduce((sum, r) => sum + r.total, 0) || 1;
+              const radius = 52;
+              const circumference = 2 * Math.PI * radius;
+              let offsetAcc = 0;
+              const activeRow = langRows.find((r) => r.language === hoveredLang) || langRows[0];
+
+              return (
+                <div className="grid items-center gap-6 sm:grid-cols-[150px_1fr]">
+                  <div className="relative mx-auto flex h-36 w-36 items-center justify-center">
+                    <svg viewBox="0 0 132 132" className="h-full w-full -rotate-90">
+                      <circle cx="66" cy="66" r={radius} fill="none" stroke="var(--surface-subtle)" strokeWidth="14" />
+                      {langRows.map((row, idx) => {
+                        const frac = row.total / totalLangVol;
+                        const segLen = Math.max(2, frac * circumference);
+                        const dashOffset = -offsetAcc;
+                        offsetAcc += frac * circumference;
+                        const isActive = hoveredLang ? hoveredLang === row.language : idx === 0;
+                        return (
+                          <motion.circle
+                            key={row.language}
+                            cx="66"
+                            cy="66"
+                            r={radius}
+                            fill="none"
+                            stroke={LANG_COLORS[idx % LANG_COLORS.length]}
+                            strokeWidth={isActive ? 16 : 12}
+                            strokeDasharray={`${segLen} ${circumference}`}
+                            strokeDashoffset={dashOffset}
+                            strokeLinecap="round"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: hoveredLang && !isActive ? 0.35 : 1 }}
+                            transition={{ duration: 0.25 }}
+                            onMouseEnter={() => setHoveredLang(row.language)}
+                            onMouseLeave={() => setHoveredLang(null)}
+                            className="cursor-pointer transition-all"
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="text-base font-bold text-ink tabular-nums">
+                        {Math.round((activeRow.total / totalLangVol) * 100)}%
                       </span>
-                      <span className="text-ink-muted tabular-nums">
-                        <b className="text-ink">{row.rescued}</b>/{row.total} rescued ({row.rescue_rate_pct}%)
+                      <span className="text-[10px] font-medium text-ink-muted">
+                        {LANG_LABELS[activeRow.language] || activeRow.language}
                       </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-subtle">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.max(4, row.rescue_rate_pct)}%` }}
-                        transition={{ duration: 0.65, ease: "easeOut" }}
-                        className="h-full rounded-full bg-accent"
-                      />
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+
+                  <div className="space-y-2.5">
+                    {langRows.map((row, idx) => {
+                      const sharePct = Math.round((row.total / totalLangVol) * 100);
+                      const color = LANG_COLORS[idx % LANG_COLORS.length];
+                      const active = hoveredLang === row.language;
+                      return (
+                        <div
+                          key={row.language}
+                          onMouseEnter={() => setHoveredLang(row.language)}
+                          onMouseLeave={() => setHoveredLang(null)}
+                          className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs transition ${
+                            active ? "border-line-strong bg-hover" : "border-line bg-subtle/50 hover:border-line-strong"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                            <span className="font-semibold text-ink-secondary">
+                              {LANG_LABELS[row.language] || row.language}
+                            </span>
+                            <span className="text-[10px] text-ink-muted tabular-nums">{sharePct}% vol</span>
+                          </div>
+                          <div className="text-right tabular-nums">
+                            <span className="font-semibold text-ink">{row.rescued}</span>
+                            <span className="text-ink-muted">/{row.total}</span>
+                            <span className="ml-1.5 rounded bg-card px-1.5 py-0.5 text-[10px] font-semibold text-accent-strong">
+                              {row.rescue_rate_pct}%
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </Card>
         </motion.div>
 
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, delay: 0.22 }}>
           <Card className="h-full p-5">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Truck className="h-4 w-4 text-accent-strong" />
-                <h3 className="text-sm font-semibold text-ink">Performance by delivery reason</h3>
+                <h3 className="text-sm font-semibold text-ink">Delivery failure reasons</h3>
               </div>
-              <span className="text-[11px] text-ink-muted">Volume & rescue rate</span>
+              <span className="text-[11px] text-ink-muted">Proportional volume &amp; rescued</span>
             </div>
             {reasonRows.length === 0 ? (
-              <div className="py-6 text-center text-xs text-ink-muted">No reason telemetry yet.</div>
-            ) : (
-              <div className="space-y-3.5">
-                {reasonRows.map((row) => (
-                  <div key={row.reason_code}>
-                    <div className="mb-1.5 flex items-center justify-between text-xs">
-                      <span className="font-medium text-ink-secondary">
-                        {REASON_LABELS[row.reason_code] || row.reason_code}
-                      </span>
-                      <span className="text-ink-muted tabular-nums">
-                        <b className="text-ink">{row.rescued}</b>/{row.total} rescued ({row.rescue_rate_pct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-subtle">
-                      <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: `${Math.max(4, row.rescue_rate_pct)}%` }}
-                        transition={{ duration: 0.65, ease: "easeOut" }}
-                        className="h-full rounded-full bg-success-text"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+              <div className="py-8 text-center text-xs text-ink-muted">No reason telemetry yet.</div>
+            ) : (() => {
+              const maxReasonVol = Math.max(...reasonRows.map((r) => r.total), 1);
+              return (
+                <div className="space-y-3.5">
+                  {reasonRows.map((row, idx) => {
+                    const volPct = Math.round((row.total / maxReasonVol) * 100);
+                    return (
+                      <div key={row.reason_code} className="group">
+                        <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                          <span className="font-medium text-ink-secondary">
+                            {REASON_LABELS[row.reason_code] || row.reason_code}
+                          </span>
+                          <div className="flex items-center gap-2 tabular-nums">
+                            <span className="text-[11px] text-ink-muted">{row.total} cases</span>
+                            <span className="rounded-md bg-success-bg px-1.5 py-0.5 text-[10px] font-semibold text-success-text">
+                              {row.rescued} rescued ({row.rescue_rate_pct}%)
+                            </span>
+                          </div>
+                        </div>
+                        <div className="relative h-2.5 overflow-hidden rounded-full bg-subtle">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${Math.max(8, volPct)}%` }}
+                            transition={{ duration: 0.6, delay: idx * 0.06, ease: "easeOut" }}
+                            className="h-full rounded-full bg-info-text/45 transition-colors group-hover:bg-info-text/65"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </Card>
         </motion.div>
       </div>
 
       {/* Metric Definitions & Accounting Notes */}
       <Card className="p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Metric definitions & unit economics</h3>
-            <p className="mt-0.5 text-xs text-ink-muted">
-              Formulas applied across the selected brand and date cohort.
-            </p>
-          </div>
-          <span className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-1 text-[11px] font-medium text-warning-text">
-            Cost per rescue & freight saved are modeled pilot estimates
-          </span>
+        <div>
+          <h3 className="text-sm font-semibold text-ink">Metric definitions</h3>
+          <p className="mt-0.5 text-xs text-ink-muted">
+            Formulas applied across the selected brand and date cohort.
+          </p>
         </div>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            ["Rescue rate", metrics?.definitions?.rescue_rate || "Rescued outcomes ÷ contacted conversations"],
+            ["Engaged rescue rate", "Rescued outcomes ÷ replied conversations (excluding No Reply)"],
             ["RTO rate", metrics?.definitions?.rto_rate || "Confirmed RTO ÷ contacted conversations"],
             ["Median time to resolve", metrics?.definitions?.median_time_to_resolve || "Median resolution duration in minutes"],
-            ["Cost & freight impact", metrics?.definitions?.cost_per_rescue || "Estimated variable cost ÷ rescued (vs ₹175 avg RTO freight)"],
+            ["Cost & freight impact", metrics?.definitions?.cost_per_rescue || "Modeled variable cost ÷ rescued (vs ₹175 avg RTO freight)"],
           ].map(([term, def]) => (
             <div key={term} className="rounded-xl border border-line bg-subtle/50 p-3.5">
               <dt className="text-xs font-semibold text-ink-secondary">{term}</dt>

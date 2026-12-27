@@ -13,8 +13,7 @@ import {
   Truck,
   UserCheck,
 } from "lucide-react";
-import { Brand } from "@/components/Brand";
-import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { PublicNavbar } from "@/components/PublicNavbar";
 import { Card } from "@/components/ui";
 
 const CAPABILITIES = [
@@ -60,20 +59,7 @@ const SAFEGUARDS = [
 export default function FeaturesPage() {
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <header className="sticky top-0 z-30 border-b border-line bg-card/95 backdrop-blur-md">
-        <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between px-4 sm:px-6">
-          <Brand subtitle="NDR rescue operations" />
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link href="/" className="focus-ring hidden items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-ink-muted hover:bg-subtle sm:inline-flex">
-              <ArrowLeft className="h-3.5 w-3.5" /> Overview
-            </Link>
-            <Link href="/ops" className="focus-ring inline-flex min-h-10 items-center gap-2 rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-accent-ink hover:bg-accent-hover">
-              Open rescue desk <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </header>
+      <PublicNavbar />
 
       <main className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
         <div className="max-w-3xl">

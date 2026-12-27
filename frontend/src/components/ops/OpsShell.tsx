@@ -125,7 +125,7 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
   const sidebar = (
     <div className="flex h-full flex-col border-r border-line bg-sidebar text-ink">
       <div className="flex h-16 items-center justify-between border-b border-line px-5">
-        <Brand href="/ops" />
+        <Brand href="/" />
         <button
           type="button"
           aria-label="Close navigation"

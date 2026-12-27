@@ -17,10 +17,9 @@ import {
   Truck,
   UserCheck,
 } from "lucide-react";
-import { Brand } from "@/components/Brand";
 import { Footer } from "@/components/Footer";
 import { HeroRescuePreview } from "@/components/HeroRescuePreview";
-import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { PublicNavbar } from "@/components/PublicNavbar";
 import { Badge, Button, Card, Skeleton } from "@/components/ui";
 import { publicApi, type PublicSummary } from "@/lib/api";
 import { formatMinutes } from "@/lib/format";
@@ -118,33 +117,7 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
-      <header className="sticky top-0 z-30 border-b border-line bg-card/95 backdrop-blur-md">
-        <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-5 px-4 sm:px-6">
-          <Brand subtitle="NDR rescue operations" />
-          <nav aria-label="Main navigation" className="hidden items-center gap-7 text-[13px] font-medium text-ink-muted md:flex">
-            <a href="#workflow" className="focus-ring rounded-md hover:text-ink">How it works</a>
-            <a href="#capabilities" className="focus-ring rounded-md hover:text-ink">Capabilities</a>
-            <a href="#governance" className="focus-ring rounded-md hover:text-ink">Governance</a>
-            <Link href="/features" className="focus-ring rounded-md hover:text-ink">Product details</Link>
-          </nav>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link
-              href="/login"
-              className="focus-ring hidden rounded-lg px-3 py-2 text-[13px] font-semibold text-ink-secondary hover:bg-subtle sm:inline-flex"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/ops"
-              className="focus-ring inline-flex min-h-10 items-center gap-2 rounded-md bg-accent px-4 py-2 text-[13px] font-semibold text-accent-ink hover:bg-accent-hover"
-            >
-              Open rescue desk
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        </div>
-      </header>
+      <PublicNavbar />
 
       <main>
         <section className="relative flex overflow-hidden border-b border-line bg-card lg:min-h-[calc(100vh-68px)] lg:items-center">
