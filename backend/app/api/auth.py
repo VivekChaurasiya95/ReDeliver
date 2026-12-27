@@ -31,7 +31,7 @@ def seed_default_operators(db: Session) -> None:
         return
     defaults = [
         ("lead@redeliver.in", "Vivek Chaurasiya (Ops Lead)", "ops_lead", "redeliver123"),
-        ("agent@redeliver.in", "Desk Agent", "desk_agent", "redeliver123"),
+        ("desk@redeliver.in", "Desk Agent", "desk_agent", "redeliver123"),
     ]
     created = False
     for email, name, role, pwd in defaults:

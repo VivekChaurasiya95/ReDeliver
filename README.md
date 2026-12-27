@@ -250,7 +250,7 @@ In development, ReDeliver seeds two pilot operator accounts on first login (and 
 | Role | Email | Password | Capabilities |
 | :--- | :--- | :--- | :--- |
 | **Ops Lead** (`ops_lead`) | `lead@redeliver.in` | `redeliver123` | Full Rescue Desk, Sync NDRs, Brand Config, Team Management |
-| **Desk Agent** (`desk_agent`) | `agent@redeliver.in` | `redeliver123` | Rescue Desk queue, Human Takeover, Text/Voice Replies, TMS Retry |
+| **Desk Agent** (`desk_agent`) | `desk@redeliver.in` | `redeliver123` | Rescue Desk queue, Human Takeover, Text/Voice Replies, TMS Retry |
 
 ---
 

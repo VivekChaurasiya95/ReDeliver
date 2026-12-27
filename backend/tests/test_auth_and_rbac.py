@@ -3,14 +3,14 @@ from fastapi.testclient import TestClient
 
 def test_operator_login_rbac_and_logout(client: TestClient):
     # 1. Login as desk_agent
-    r_agent = client.post("/api/auth/login", json={"email": "agent@redeliver.in", "password": "redeliver123"})
+    r_agent = client.post("/api/auth/login", json={"email": "desk@redeliver.in", "password": "redeliver123"})
     assert r_agent.status_code == 200
     assert r_agent.json()["role"] == "desk_agent"
 
     # /api/auth/me returns desk_agent from HttpOnly cookie
     me = client.get("/api/auth/me")
     assert me.status_code == 200
-    assert me.json()["email"] == "agent@redeliver.in"
+    assert me.json()["email"] == "desk@redeliver.in"
 
     # desk_agent can read ops shipments, but CANNOT upsert brands (requires ops_lead)
     assert client.get("/api/ops/shipments").status_code == 200

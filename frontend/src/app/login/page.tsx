@@ -21,10 +21,11 @@ export default function LoginPage() {
   function selectRole(role: "ops_lead" | "desk_agent") {
     setSelectedRole(role);
     setError(null);
-    const defaultEmails = new Set(["", "ops@redeliver.in", "lead@redeliver.in", "agent@redeliver.in"]);
+    const defaultEmails = new Set(["", "ops@redeliver.in", "lead@redeliver.in", "agent@redeliver.in", "desk@redeliver.in"]);
     if (defaultEmails.has(email.trim().toLowerCase())) {
       const leadEmail = process.env.NODE_ENV === "production" ? "ops@redeliver.in" : "lead@redeliver.in";
-      setEmail(role === "ops_lead" ? leadEmail : "agent@redeliver.in");
+      const agentEmail = process.env.NODE_ENV === "production" ? "agent@redeliver.in" : "desk@redeliver.in";
+      setEmail(role === "ops_lead" ? leadEmail : agentEmail);
     }
   }
 
@@ -45,7 +46,7 @@ export default function LoginPage() {
 
   function useDemoAccount(account: "lead" | "agent") {
     setSelectedRole(account === "lead" ? "ops_lead" : "desk_agent");
-    setEmail(account === "lead" ? "lead@redeliver.in" : "agent@redeliver.in");
+    setEmail(account === "lead" ? "lead@redeliver.in" : "desk@redeliver.in");
     setPassword("redeliver123");
     setError(null);
   }
