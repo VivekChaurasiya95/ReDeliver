@@ -86,19 +86,30 @@ def list_ops_shipments(
     if awb:
         stmt = stmt.where(Shipment.awb.ilike(f"%{awb}%"))
 
-    # Language lives on the latest conversation, so apply it before limiting the result set.
+    # Language lives on the latest conversation, so batch-load latest conversations
+    # in one query instead of issuing N+1 queries per shipment.
     settings = get_settings()
     high_value_paise = settings.high_value_cod_threshold_inr * 100
     now = now_utc()
+    if not language:
+        stmt = stmt.limit(limit)
     shipments = db.execute(stmt).scalars().all()
+
+    latest_conv_by_shipment: dict[uuid.UUID, Conversation] = {}
+    if shipments:
+        shipment_ids = [s.id for s in shipments]
+        convs = db.execute(
+            select(Conversation)
+            .where(Conversation.shipment_id.in_(shipment_ids))
+            .order_by(Conversation.shipment_id, Conversation.updated_at.desc())
+        ).scalars().all()
+        for conv in convs:
+            if conv.shipment_id not in latest_conv_by_shipment:
+                latest_conv_by_shipment[conv.shipment_id] = conv
+
     items = []
     for s in shipments:
-        latest_conv = db.execute(
-            select(Conversation)
-            .where(Conversation.shipment_id == s.id)
-            .order_by(Conversation.updated_at.desc())
-            .limit(1)
-        ).scalar_one_or_none()
+        latest_conv = latest_conv_by_shipment.get(s.id)
         if language and (not latest_conv or latest_conv.language != language):
             continue
         ref_time = (latest_conv.created_at if latest_conv else s.created_at) or now

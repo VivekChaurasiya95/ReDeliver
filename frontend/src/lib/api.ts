@@ -8,8 +8,9 @@ import type {
 } from "@/types/ops";
 
 export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
-const REQUEST_TIMEOUT_MS = 20000;
-const VOICE_TIMEOUT_MS = 45000;
+const REQUEST_TIMEOUT_MS = 60000;
+const SYNC_TIMEOUT_MS = 120000;
+const VOICE_TIMEOUT_MS = 60000;
 
 export class ApiError extends Error {
   status: number;
@@ -251,6 +252,7 @@ export const opsApi = {
       method: "POST",
       headers: buildHeaders(opsKey),
       body: JSON.stringify({ tms_api_key: tmsApiKey || null }),
+      signal: AbortSignal.timeout(SYNC_TIMEOUT_MS),
     }),
 
   contactShipment: (shipmentId: string, opsKey?: string) =>
