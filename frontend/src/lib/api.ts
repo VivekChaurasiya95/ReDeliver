@@ -22,10 +22,36 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION_TOKEN_STORAGE_KEY = "redeliver-ops-token";
+
+function getStoredSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredSessionToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      window.sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
 function buildHeaders(opsKey?: string, includeJson = true): HeadersInit {
   const headers: Record<string, string> = {};
   if (includeJson) headers["Content-Type"] = "application/json";
   if (opsKey?.trim()) headers["X-Ops-Key"] = opsKey.trim();
+  const sessionToken = getStoredSessionToken();
+  if (sessionToken) headers["Authorization"] = `Bearer ${sessionToken}`;
   return headers;
 }
 
@@ -115,19 +141,27 @@ export interface PublicSummary {
 
 export const authApi = {
   me: async (): Promise<OperatorSession | null> => {
-    const res = await requestJson<{ authenticated: boolean; operator: OperatorSession | null }>("/api/auth/session");
+    const res = await requestJson<{ authenticated: boolean; operator: OperatorSession | null }>("/api/auth/session", {
+      headers: buildHeaders(undefined, false),
+    });
     return res.authenticated ? res.operator : null;
   },
-  login: (email: string, password: string, expectedRole?: "ops_lead" | "desk_agent") =>
-    requestJson<OperatorSession>("/api/auth/login", {
+  login: async (email: string, password: string, expectedRole?: "ops_lead" | "desk_agent"): Promise<OperatorSession> => {
+    const res = await requestJson<OperatorSession & { token?: string }>("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, expected_role: expectedRole ?? null }),
-    }),
-  logout: () =>
-    requestJson<{ status: string }>("/api/auth/logout", {
+    });
+    if (res.token) setStoredSessionToken(res.token);
+    return res;
+  },
+  logout: async () => {
+    setStoredSessionToken(null);
+    return requestJson<{ status: string }>("/api/auth/logout", {
       method: "POST",
-    }),
+      headers: buildHeaders(undefined, false),
+    });
+  },
 };
 
 export const publicApi = {

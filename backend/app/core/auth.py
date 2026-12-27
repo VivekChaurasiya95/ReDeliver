@@ -82,7 +82,7 @@ def require_ops_access(
     redeliver_ops_session: str | None = Cookie(default=None),
 ) -> OperatorPrincipal:
     """
-    Authenticate Ops Console / API via HttpOnly session cookie or OPS_API_KEY.
+    Authenticate Ops Console / API via HttpOnly session cookie, Bearer session token, or OPS_API_KEY.
     In development without OPS_REQUIRE_LOGIN or OPS_API_KEY, allows local dev operator.
     """
     if redeliver_ops_session:
@@ -90,11 +90,16 @@ def require_ops_access(
         if principal is not None:
             return principal
 
+    bearer_token = None
+    if authorization and authorization.lower().startswith("bearer "):
+        bearer_token = authorization[7:].strip()
+        principal = decode_session_token(bearer_token)
+        if principal is not None:
+            return principal
+
     settings = get_settings()
     if settings.ops_api_key:
-        token = x_ops_key
-        if not token and authorization and authorization.lower().startswith("bearer "):
-            token = authorization[7:].strip()
+        token = x_ops_key or bearer_token
         if token == settings.ops_api_key:
             return OperatorPrincipal(email="api-key@redeliver.local", name="API Key Operator", role="ops_lead")
         raise HTTPException(status_code=401, detail="Unauthorized ops access")

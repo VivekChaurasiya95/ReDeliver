@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -75,7 +75,7 @@ def login_operator(payload: LoginRequest, response: Response, db: Session = Depe
         max_age=SESSION_TTL_SECONDS,
         path="/",
     )
-    return {"email": user.email, "name": user.name, "role": user.role}
+    return {"email": user.email, "name": user.name, "role": user.role, "token": token}
 
 
 @router.post("/logout")
@@ -90,13 +90,23 @@ def logout_operator(response: Response) -> dict[str, str]:
     return {"status": "logged_out"}
 
 
+def _extract_session_token(cookie_token: str | None, authorization: str | None) -> str | None:
+    if cookie_token:
+        return cookie_token
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip()
+    return None
+
+
 @router.get("/me")
 def get_current_operator(
     redeliver_ops_session: str | None = Cookie(default=None),
+    authorization: str | None = Header(default=None),
 ) -> dict[str, str]:
-    if not redeliver_ops_session:
+    token = _extract_session_token(redeliver_ops_session, authorization)
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    principal = decode_session_token(redeliver_ops_session)
+    principal = decode_session_token(token)
     if principal is None:
         raise HTTPException(status_code=401, detail="Session expired or invalid")
     return {"email": principal.email, "name": principal.name, "role": principal.role}
@@ -105,11 +115,13 @@ def get_current_operator(
 @router.get("/session")
 def get_session_status(
     redeliver_ops_session: str | None = Cookie(default=None),
+    authorization: str | None = Header(default=None),
 ) -> dict[str, object]:
     """Non-erroring session probe for frontend initialization (avoids 401 console noise)."""
-    if not redeliver_ops_session:
+    token = _extract_session_token(redeliver_ops_session, authorization)
+    if not token:
         return {"authenticated": False, "operator": None}
-    principal = decode_session_token(redeliver_ops_session)
+    principal = decode_session_token(token)
     if principal is None:
         return {"authenticated": False, "operator": None}
     return {
