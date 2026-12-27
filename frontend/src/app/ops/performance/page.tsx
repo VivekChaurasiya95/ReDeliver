@@ -199,9 +199,13 @@ export default function PerformancePage() {
       style: "bg-success-bg text-success-text",
     },
     {
-      label: "Rescue rate",
-      value: metrics ? `${metrics.rescue_rate_pct}%` : "—",
-      detail: metrics ? `${metrics.rescued} rescued ÷ ${metrics.contacted} contacted` : "Rescued ÷ contacted",
+      label: "Rescue rate (engaged)",
+      value: metrics
+        ? `${metrics.engaged_rescue_rate_pct ?? metrics.rescue_rate_pct}%`
+        : "—",
+      detail: metrics
+        ? `${metrics.rescued} rescued ÷ ${metrics.engaged_count ?? metrics.contacted} replied (${metrics.rescue_rate_pct}% overall)`
+        : "Rescued ÷ engaged",
       icon: TrendingUp,
       style: "bg-success-bg text-success-text",
     },

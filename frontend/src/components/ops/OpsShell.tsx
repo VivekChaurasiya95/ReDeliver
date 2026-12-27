@@ -8,12 +8,11 @@ import {
   Building2,
   ChevronRight,
   FlaskConical,
-  HelpCircle,
   Inbox,
-  KeyRound,
   LogIn,
   LogOut,
   Menu,
+  Radio,
   ShieldCheck,
   Users,
   X,
@@ -221,11 +220,11 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
           }}
           className="focus-ring mb-2 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-ink-muted transition-colors hover:bg-hover hover:text-ink"
         >
-          <KeyRound className="h-4 w-4" />
+          <Radio className="h-4 w-4" />
           <span className="min-w-0 flex-1">
-            <span className="block text-xs font-semibold">API connection</span>
+            <span className="block text-xs font-semibold">Channels</span>
             <span className="block truncate text-[10px] text-ink-secondary">
-              {opsKey ? "Operations key configured" : "Session or development access"}
+              {waStatus?.configured ? "WhatsApp & webhooks live" : "Channel & webhook setup"}
             </span>
           </span>
         </button>
@@ -297,36 +296,9 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
               <Menu className="h-5 w-5" />
             </IconButton>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
-                  {pageTitle(pathname)}
-                </h1>
-                <span className="hidden rounded border border-line bg-subtle px-2 py-0.5 font-mono-tabular text-[10px] uppercase tracking-wide text-ink-muted sm:inline-flex">
-                  Operations
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftKey(opsKey);
-                    setConnectionOpen(true);
-                  }}
-                  className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold transition sm:inline-flex ${
-                    waStatus?.configured
-                      ? "border-success-border bg-success-bg text-success-text"
-                      : "border-warning-border bg-warning-bg text-warning-text"
-                  }`}
-                >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      waStatus?.configured ? "bg-emerald-500" : "bg-amber-500"
-                    }`}
-                  />
-                  {waStatus?.configured ? "WhatsApp Live" : "WhatsApp Setup"}
-                </button>
-              </div>
-              <p className="hidden truncate text-[11px] text-ink-muted sm:block">
-                Customer resolution and TMS control
-              </p>
+              <h1 className="truncate text-[15px] font-semibold tracking-[-0.01em] text-ink">
+                {pageTitle(pathname)}
+              </h1>
             </div>
           </div>
 
@@ -342,19 +314,16 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </>
             )}
-            <Button variant="ghost" size="sm" icon={<HelpCircle className="h-4 w-4" />} onClick={() => setGuideOpen(true)}>
-              <span className="hidden sm:inline">Guide</span>
-            </Button>
             <Button
               variant="secondary"
               size="sm"
-              icon={<KeyRound className="h-4 w-4" />}
+              icon={<Radio className="h-4 w-4" />}
               onClick={() => {
                 setDraftKey(opsKey);
                 setConnectionOpen(true);
               }}
             >
-              <span className="hidden sm:inline">Connection</span>
+              <span className="hidden sm:inline">Channels</span>
             </Button>
           </div>
         </header>
@@ -367,43 +336,33 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
       <Dialog
         open={connectionOpen}
         onClose={() => setConnectionOpen(false)}
-        title="API connection"
-        description="Configure access for this browser session. The operations key is held in memory and is never saved to local storage."
+        title="Channels & integrations"
+        description="Monitor live WhatsApp Cloud API readiness and send test messages."
         footer={
-          <>
+          operator ? (
             <Button variant="secondary" onClick={() => setConnectionOpen(false)}>
-              Cancel
+              Close
             </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setOpsKey(draftKey.trim());
-                setConnectionOpen(false);
-              }}
-            >
-              Apply connection
-            </Button>
-          </>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setConnectionOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setOpsKey(draftKey.trim());
+                  setConnectionOpen(false);
+                }}
+              >
+                Apply access key
+              </Button>
+            </>
+          )
         }
       >
         <div className="space-y-5">
-          <AlertOrSession signedIn={Boolean(operator)} />
-          <Field label="Operations API key" htmlFor="ops-api-key" hint="Optional in development">
-            <Input
-              id="ops-api-key"
-              type="password"
-              value={draftKey}
-              onChange={(event) => setDraftKey(event.target.value)}
-              placeholder="Enter X-Ops-Key"
-              autoComplete="off"
-            />
-          </Field>
-          <p className="text-xs leading-5 text-ink-muted">
-            A signed-in operator session takes precedence. If operations access requires an API key, enter it here.
-            Clearing the field restores session or development access.
-          </p>
-
-          <div className="border-t border-line pt-4">
+          <div>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-semibold text-ink">WhatsApp Cloud API</div>
@@ -490,6 +449,22 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
               </p>
             )}
           </div>
+
+          {!operator && (
+            <div className="space-y-3 border-t border-line pt-4">
+              <AlertOrSession signedIn={false} />
+              <Field label="Operations API key" htmlFor="ops-api-key" hint="Optional fallback when not signed in">
+                <Input
+                  id="ops-api-key"
+                  type="password"
+                  value={draftKey}
+                  onChange={(event) => setDraftKey(event.target.value)}
+                  placeholder="Enter X-Ops-Key"
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+          )}
         </div>
       </Dialog>
 

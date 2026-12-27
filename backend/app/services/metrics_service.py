@@ -84,7 +84,10 @@ class MetricsService:
         ]
         median_ttr = round(median(ttr_minutes), 2) if ttr_minutes else None
 
+        no_reply_count = outcome_counts.get(Outcome.NO_REPLY.value, 0)
+        engaged_count = max(0, contacted - no_reply_count)
         rescue_rate = round((rescued / contacted) * 100, 1) if contacted else 0.0
+        engaged_rescue_rate = round((rescued / engaged_count) * 100, 1) if engaged_count else 0.0
         rto_rate = round((rto_count / contacted) * 100, 1) if contacted else 0.0
 
         total_var_cost_inr = contacted * 1.5
@@ -95,9 +98,11 @@ class MetricsService:
         return {
             "total_shipments": total_shipments,
             "contacted": contacted,
+            "engaged_count": engaged_count,
             "resolved": resolved,
             "rescued": rescued,
             "rescue_rate_pct": rescue_rate,
+            "engaged_rescue_rate_pct": engaged_rescue_rate,
             "rto_count": rto_count,
             "rto_rate_pct": rto_rate,
             "opted_out": opted_out,

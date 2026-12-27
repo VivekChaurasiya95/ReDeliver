@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlaskConical, KeyRound, RefreshCw } from "lucide-react";
+import { KeyRound, RefreshCw } from "lucide-react";
 import { ConversationPane } from "@/components/ConversationPane";
 import { InspectorPanel } from "@/components/InspectorPanel";
 import { KpiStrip } from "@/components/KpiStrip";
@@ -423,19 +422,6 @@ export default function OpsConsolePage() {
           {poller?.environment && ` · ${poller.environment}`}
         </span>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/ops/performance"
-            className="focus-ring inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-ink-secondary transition hover:bg-card hover:text-accent-strong"
-          >
-            View performance ↗
-          </Link>
-          <Link
-            href="/ops/simulator"
-            className="focus-ring inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-xs font-semibold text-ink-secondary transition-colors hover:bg-hover"
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            Test conversation
-          </Link>
           {canSync && (
             <Button size="sm" variant="primary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={() => setSyncOpen(true)}>
               Sync NDRs

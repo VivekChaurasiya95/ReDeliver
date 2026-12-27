@@ -72,9 +72,11 @@ export interface ConversationDetail {
 export interface MetricsSummary {
   total_shipments: number;
   contacted: number;
+  engaged_count?: number;
   resolved: number;
   rescued: number;
   rescue_rate_pct: number;
+  engaged_rescue_rate_pct?: number;
   rto_count: number;
   rto_rate_pct: number;
   opted_out: number;
