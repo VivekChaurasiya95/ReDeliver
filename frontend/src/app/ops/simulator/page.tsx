@@ -223,6 +223,7 @@ export default function SimulatorPage() {
                         <button
                           key={item.shipment_id}
                           type="button"
+                          title={`${item.brand || "Dellivery"} · ${item.reason_code}`}
                           onClick={() => {
                             setAwb(item.awb);
                             setError(null);
@@ -268,9 +269,9 @@ export default function SimulatorPage() {
             </div>
             <ol className="mt-3 space-y-2.5 text-[11px] text-ink-muted">
               {[
-                "Enter a sandbox AWB to generate a reason-specific opening.",
-                "Test English, Hinglish, Hindi, Tamil, address pincodes, or STOP.",
-                "Inspect the TMS action & audit timeline in the rescue desk.",
+                "Pick a loaded AWB to launch a reason-specific opening.",
+                "Test text or voice in 10+ languages, pincode checks, UPI links, or STOP.",
+                "Watch live SSE updates and TMS write-backs in the Rescue Desk.",
               ].map((step, idx) => (
                 <li key={step} className="flex items-start gap-2">
                   <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-text" />
@@ -292,7 +293,39 @@ export default function SimulatorPage() {
               <EmptyState
                 icon={<FlaskConical className="h-6 w-6" />}
                 title="Ready to simulate a customer rescue"
-                description="Enter a sandbox AWB on the left to launch a live conversation. ReDeliver will apply the exact same language, policy, and TMS write-back rules used in production."
+                description="Pick a loaded AWB on the left—or launch one below—to test live multilingual text, voice, pincode validation, and TMS write-backs."
+                action={
+                  availableShipments.length > 0 ? (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {availableShipments.slice(0, 3).map((item) => (
+                        <Button
+                          key={item.shipment_id}
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          loading={starting && awb === item.awb}
+                          onClick={async () => {
+                            setAwb(item.awb);
+                            setStarting(true);
+                            setError(null);
+                            try {
+                              const result = await opsApi.startCustomerChat(item.awb, tmsKey);
+                              const detail = await opsApi.getPublicConversation(result.conversation_id);
+                              setConversation(detail);
+                              setDraft("");
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : "Unable to start test.");
+                            } finally {
+                              setStarting(false);
+                            }
+                          }}
+                        >
+                          Launch {item.awb}
+                        </Button>
+                      ))}
+                    </div>
+                  ) : undefined
+                }
                 className="flex-1"
               />
             ) : (

@@ -173,32 +173,41 @@ export function OpsShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="mx-2 mt-7 rounded-md border border-line bg-card p-4">
-          <div className="flex items-center justify-between gap-2 text-xs font-semibold text-ink">
-            <span className="inline-flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-accent-hover" />
-              Safe automation
+        <div className="mx-2 mt-7 rounded-lg border border-line bg-card p-3.5">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="font-mono-tabular text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-muted">
+              Channel status
             </span>
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                waStatus?.configured ? "bg-success-bg text-success-text" : "bg-subtle text-ink-muted"
-              }`}
-              title={waStatus?.phone_number_id_masked ? `Phone ID ${waStatus.phone_number_id_masked}` : undefined}
-            >
-              {waStatus?.configured
-                ? `WhatsApp${waStatus.phone_number_id_masked ? ` · ${waStatus.phone_number_id_masked}` : " Live"}`
-                : "Simulator"}
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
           </div>
-          <p className="mt-2 text-[11px] leading-5 text-ink-muted">
-            Customer confirmation, opt-out controls, and idempotent TMS writes protect every resolution.
-          </p>
+          <div className="space-y-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">WhatsApp</span>
+              <span className={`font-mono-tabular font-semibold ${waStatus?.configured ? "text-success-text" : "text-ink-secondary"}`}>
+                {waStatus?.configured ? (waStatus.phone_number_id_masked || "Live") : "Sandbox"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Live stream</span>
+              <span className="font-mono-tabular font-semibold text-success-text">SSE Active</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-muted">Guardrails</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-ink-secondary">
+                <ShieldCheck className="h-3 w-3 text-accent-strong" />
+                Enforced
+              </span>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => setGuideOpen(true)}
-            className="focus-ring mt-3 rounded text-[11px] font-semibold text-accent-strong hover:text-accent-hover"
+            className="focus-ring mt-3 w-full rounded-md border border-line bg-subtle py-1.5 text-[11px] font-semibold text-ink-secondary transition hover:border-line-strong hover:text-ink"
           >
-            How the desk works →
+            Desk guide →
           </button>
         </div>
       </div>
